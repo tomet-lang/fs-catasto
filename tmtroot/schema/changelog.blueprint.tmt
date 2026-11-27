@@ -1,0 +1,26 @@
+::kind(blueprint)
+::blueprint(changelog)
+::var(
+  version: (type: string)
+  major:   (type: string)
+  minor:   (type: string)
+  patch:   (type: string)
+  date:    (type: string)
+  changes: (type: string, default: "")
+)
+::id({$ ("changelog", var.major, var.minor, var.patch).join("-") })
+::export(
+  type: commonmark
+  path: {$ ("docs/changelog/", var.version, ".md").join("") }
+)
+::meta(
+  lang: "en"
+)
+
+$macro.generated_by(self::path)
+
+=[ $(var.version) ]
+
+Released on $(var.date).
+
+$(var.changes)

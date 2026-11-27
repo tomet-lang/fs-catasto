@@ -10,9 +10,10 @@
   @file(tmtroot/schema/writ@0.1.0.vocabulary.tmt)
 )
 ::blueprint(
-  catasto: @file(tmtroot/schema/catasto@0.1.0.blueprint.ctmt)
-  crate:   @file(tmtroot/schema/crate.blueprint.tmt)
-  writ:    @file(tmtroot/schema/writ.blueprint.tmt)
+  catasto:   @file(tmtroot/schema/catasto@0.1.0.blueprint.ctmt)
+  changelog: @file(tmtroot/schema/changelog.blueprint.tmt)
+  crate:     @file(tmtroot/schema/crate.blueprint.tmt)
+  writ:      @file(tmtroot/schema/writ.blueprint.tmt)
 )
 ::format(
   meta: (always_newline: true)
