@@ -386,8 +386,7 @@ pub fn visible_entries(dir: &Path) -> Result<Vec<VisibleEntry>> {
         entries.insert(path.to_owned(), kind);
     }
 
-    let others_output =
-        run_worktree(dir, &["ls-files", "-z", "--others", "--exclude-standard"])?;
+    let others_output = run_worktree(dir, &["ls-files", "-z", "--others", "--exclude-standard"])?;
     for item in others_output.stdout.split(|&b| b == 0) {
         if item.is_empty() {
             continue;
@@ -399,8 +398,8 @@ pub fn visible_entries(dir: &Path) -> Result<Vec<VisibleEntry>> {
                 entries.insert(sub_path.to_owned(), VisibleEntryKind::Submodule);
             }
         } else {
-            let is_symlink = std::fs::symlink_metadata(dir.join(raw_path))
-                .is_ok_and(|meta| meta.is_symlink());
+            let is_symlink =
+                std::fs::symlink_metadata(dir.join(raw_path)).is_ok_and(|meta| meta.is_symlink());
             let kind = if is_symlink {
                 VisibleEntryKind::Symlink
             } else {

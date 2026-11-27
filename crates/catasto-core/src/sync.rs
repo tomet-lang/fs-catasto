@@ -243,9 +243,12 @@ pub fn sync_with_options(root: &Path, options: &SyncOptions<'_>) -> Result<SyncO
                 );
             }
             match options.mode {
-                SyncMode::Update => {
-                    catasto_git::update_submodule(&dest, &resolved_url, &sub.rev, sub.path.as_deref())?
-                }
+                SyncMode::Update => catasto_git::update_submodule(
+                    &dest,
+                    &resolved_url,
+                    &sub.rev,
+                    sub.path.as_deref(),
+                )?,
                 SyncMode::Locked => {
                     catasto_git::apply_sparse_checkout(&dest, sub.path.as_deref())?;
                     catasto_git::head_commit(&dest)?
@@ -554,13 +557,9 @@ pub(crate) fn read_local(root: &Path, managed: &Path, source: &Source) -> Result
     Ok(Content::File(bytes))
 }
 
-fn collect_local_dir_entries(
-    dir: &Path,
-    prefix: &Path,
-    entries: &mut Vec<DirEntry>,
-) -> Result<()> {
-    let read_dir =
-        std::fs::read_dir(dir).with_context(|| format!("cannot read directory {}", dir.display()))?;
+fn collect_local_dir_entries(dir: &Path, prefix: &Path, entries: &mut Vec<DirEntry>) -> Result<()> {
+    let read_dir = std::fs::read_dir(dir)
+        .with_context(|| format!("cannot read directory {}", dir.display()))?;
     for item in read_dir {
         let item = item.with_context(|| format!("cannot read entry in {}", dir.display()))?;
         let entry_path = item.path();
@@ -651,8 +650,9 @@ fn write_one(item: &SyncItem) -> Result<()> {
                         format!("cannot clean directory {}", item.destination.display())
                     })?;
                 } else {
-                    std::fs::remove_file(&item.destination)
-                        .with_context(|| format!("cannot replace {}", item.destination.display()))?;
+                    std::fs::remove_file(&item.destination).with_context(|| {
+                        format!("cannot replace {}", item.destination.display())
+                    })?;
                 }
             }
             std::fs::create_dir_all(&item.destination).with_context(|| {

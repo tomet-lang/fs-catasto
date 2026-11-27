@@ -375,7 +375,7 @@ fn parse_symlink_value(val: &Value, context: &str) -> Result<Symlink> {
 
 fn split_entry_value<'a>(path: &str, value: &'a Value) -> Result<(&'a Value, EntryOptions)> {
     match value {
-        Value::Call(_, _) => Ok((value, EntryOptions::default())),
+        Value::Constructor(_, _) => Ok((value, EntryOptions::default())),
         Value::Tuple(tuple) => {
             let mut unnamed = tuple.unnamed();
             let Some(call) = unnamed.next() else {
@@ -386,7 +386,7 @@ fn split_entry_value<'a>(path: &str, value: &'a Value) -> Result<(&'a Value, Ent
             if unnamed.next().is_some() {
                 bail!("{path}: entry tuple takes only one constructor call");
             }
-            if !matches!(call, Value::Call(_, _)) {
+            if !matches!(call, Value::Constructor(_, _)) {
                 bail!(
                     "{path}: first item of entry tuple must be a constructor call (e.g. `catasto.local(\"...\")`)"
                 );
@@ -467,7 +467,7 @@ fn parse_entry(
         );
     }
     let constructed = vocabulary()
-        .read_call(call_value)
+        .read_constructor(call_value)
         .map_err(|e| anyhow!("{path}: {e}"))?;
 
     match constructed.name.as_str() {
@@ -558,9 +558,10 @@ impl Manifest {
     /// A file with nothing but comments (or only `::kind(catasto, ...)`) is the
     /// empty manifest.
     pub fn parse(text: &str) -> Result<Self> {
-        let file = cotomet::parse_file(text).map_err(|e| anyhow!("{e}"))?;
+        let file = cotomet::parse_document(text).map_err(|e| anyhow!("{e}"))?;
         let header = Header::from_header(&file.header)?;
-        let Value::Tuple(entries) = &file.body else {
+        let body = Value::from(file.body);
+        let Value::Tuple(entries) = &body else {
             bail!("manifest body must be a map from workspace paths to entries");
         };
 

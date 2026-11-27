@@ -2,14 +2,14 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow, bail};
-use tomet_ast::{Declaration as AstDeclaration, Name, Value};
-use tomet_declaration::{Declaration as SemDeclaration, Host, check_declarations};
+use tomet_ast::{Attribute as AstAttribute, Name, Value};
+use tomet_attribute::{Attribute as SemAttribute, Host, check_attributes};
 use tomet_scalar::Scalar;
 use tomet_type::Version;
 
 use super::types::parse_git_call;
-use super::zone::{Zone, parse_zone_decls};
 use super::vocabulary;
+use super::zone::{Zone, parse_zone_decls};
 
 /// What `::upstream` names: a git repository at a `rev`, and the directory
 /// of it that the entries' `path`s are relative to.
@@ -48,13 +48,10 @@ impl Header {
     /// The manifest is a catasto document: `::kind(catasto, ...)` says so, and the other
     /// declarations are the attributes of the `catasto` vocabulary (its `::attribute` table),
     /// written bare (`::upstream`) or with the namespace (`::catasto.upstream`).
-    pub(super) fn from_header(header: &[AstDeclaration]) -> Result<Self> {
-        let sem_decls: Vec<SemDeclaration> =
-            header.iter().filter_map(SemDeclaration::from_ast).collect();
-        if let Some((_, problem)) = check_declarations(&sem_decls, Host::Ctmt)
-            .into_iter()
-            .next()
-        {
+    pub(super) fn from_header(header: &[AstAttribute]) -> Result<Self> {
+        let sem_attrs: Vec<SemAttribute> =
+            header.iter().filter_map(SemAttribute::from_ast).collect();
+        if let Some((_, problem)) = check_attributes(&sem_attrs, Host::Ctmt).into_iter().next() {
             bail!("{problem}");
         }
 
@@ -64,9 +61,9 @@ impl Header {
 
         for ast_decl in header {
             if ast_decl.name.is_bare_named("kind") {
-                let sem_decl = SemDeclaration::from_ast(ast_decl)
+                let sem_attr = SemAttribute::from_ast(ast_decl)
                     .ok_or_else(|| anyhow!("malformed `::kind` declaration"))?;
-                validate_kind_decl(&sem_decl)?;
+                validate_kind_decl(&sem_attr)?;
                 if has_kind {
                     bail!("`::kind(catasto)` is declared twice");
                 }
@@ -94,7 +91,7 @@ impl Header {
         let mut named = Vec::new();
         let mut seen_names = HashSet::new();
         for decl in upstream_decls {
-            if decl.data.value.is_some() || decl.content.is_some() {
+            if decl.data.meta.is_some() || decl.content.is_some() {
                 bail!(
                     "`::upstream` takes entries in parentheses, not `{{...}}`: `::upstream(name: catasto.git(\"…\", rev: main))`"
                 );
@@ -159,8 +156,8 @@ fn attribute_list() -> String {
     }
 }
 
-fn validate_kind_decl(sem_decl: &SemDeclaration) -> Result<()> {
-    let Some(view) = sem_decl.args_view() else {
+fn validate_kind_decl(sem_attr: &SemAttribute) -> Result<()> {
+    let Some(view) = sem_attr.args_view() else {
         bail!("`::kind` requires a name, e.g. `::kind(catasto, version: \"0.1.0\")`");
     };
     let Some(kind_val) = view.get("kind") else {
@@ -195,7 +192,7 @@ fn validate_kind_decl(sem_decl: &SemDeclaration) -> Result<()> {
 fn parse_upstream_entry(name: &str, value: &Value) -> Result<Upstream> {
     let context = format!("upstream `{name}`");
     let constructed = vocabulary()
-        .read_call(value)
+        .read_constructor(value)
         .map_err(|e| anyhow!("{context}: {e}"))?;
     if constructed.name != "git" {
         bail!(
@@ -239,7 +236,7 @@ pub struct UpstreamInfo {
 
 /// The places `::upstream(...)` names in `text`, in the order they were written.
 pub fn upstreams_of(text: &str) -> Result<Vec<UpstreamInfo>> {
-    let file = cotomet::parse_file(text).map_err(|e| anyhow!("{e}"))?;
+    let file = cotomet::parse_document(text).map_err(|e| anyhow!("{e}"))?;
     let header = Header::from_header(&file.header)?;
     Ok(header
         .upstreams

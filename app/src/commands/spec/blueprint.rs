@@ -23,7 +23,7 @@ mod tests {
     #[test]
     fn blueprint_parses_and_passes_self_check() {
         let text = rendered();
-        let bp_ast = tomet_ast_parser::parse_data_file(&text)
+        let bp_ast = tomet_ast_parser::parse_data_document(&text)
             .expect("generated blueprint parses as valid cotomet");
         let schema = extract_ctmt_blueprint_schema(&bp_ast)
             .expect("generated blueprint extracts CtmtBlueprintSchema");
@@ -45,12 +45,12 @@ mod tests {
 
     #[test]
     fn blueprint_validates_repo_manifest_and_edge_cases() {
-        let bp_ast = tomet_ast_parser::parse_data_file(&rendered()).expect("blueprint parses");
+        let bp_ast = tomet_ast_parser::parse_data_document(&rendered()).expect("blueprint parses");
         let vocab = catasto_manifest::manifest::vocabulary().clone();
 
         // 1. Repository's own `catasto.ctmt` (uses ::upstream, ::zone with files/dirs, ::zone without files/dirs).
         let repo_manifest =
-            tomet_ast_parser::parse_data_file(include_str!("../../../../catasto.ctmt"))
+            tomet_ast_parser::parse_data_document(include_str!("../../../../catasto.ctmt"))
                 .expect("repo catasto.ctmt parses");
         let repo_bindings = Bindings::for_document(&repo_manifest, [vocab.clone()]);
         let repo_errs = validate_ctmt_against_blueprint(&repo_manifest, &bp_ast, &repo_bindings);
@@ -60,7 +60,7 @@ mod tests {
         );
 
         // 2. Empty manifest (only ::kind) is valid.
-        let empty = tomet_ast_parser::parse_data_file("::kind(catasto, version: \"0.1.0\")\n")
+        let empty = tomet_ast_parser::parse_data_document("::kind(catasto, version: \"0.1.0\")\n")
             .expect("empty manifest parses");
         let empty_bindings = Bindings::for_document(&empty, [vocab.clone()]);
         let empty_errs = validate_ctmt_against_blueprint(&empty, &bp_ast, &empty_bindings);
@@ -70,7 +70,7 @@ mod tests {
         );
 
         // 3. All valid entry forms, including tuple with and without `executable`, and full `::zone` fields.
-        let full = tomet_ast_parser::parse_data_file(
+        let full = tomet_ast_parser::parse_data_document(
             r#"::kind(catasto, version: "0.1.0")
 ::upstream(
   common: catasto.git("https://example.com/common.git", rev: main, path: base)
@@ -105,7 +105,7 @@ mod tests {
         );
 
         // 4. Invalid entries are rejected.
-        let invalid = tomet_ast_parser::parse_data_file(
+        let invalid = tomet_ast_parser::parse_data_document(
             r#"::kind(catasto, version: "0.1.0")
 ::upstream(common: "not-a-git-call")
 ::zone(

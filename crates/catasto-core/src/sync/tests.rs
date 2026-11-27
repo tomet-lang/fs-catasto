@@ -1029,7 +1029,10 @@ fn sync_update_advances_relative_submodule_and_updates_commit() {
 
     // Locked sync keeps c1
     let lock_locked = sync_with(&vault, SyncMode::Locked, Some(&cache)).unwrap();
-    assert_eq!(lock_locked.submodules[0].commit.as_deref(), Some(c1.as_str()));
+    assert_eq!(
+        lock_locked.submodules[0].commit.as_deref(),
+        Some(c1.as_str())
+    );
     assert_eq!(
         std::fs::read_to_string(vault.join("vendor/lib/README.md")).unwrap(),
         "v1"
@@ -1090,7 +1093,10 @@ fn sync_fetches_directory_from_git_upstream_and_repo_root() {
         kept_locked.sha256,
         catasto_digest::sha256_dir(&vault.join("kept_dir")).unwrap()
     );
-    assert_eq!(std::fs::read_to_string(vault.join("kept_dir/a.txt")).unwrap(), "hello");
+    assert_eq!(
+        std::fs::read_to_string(vault.join("kept_dir/a.txt")).unwrap(),
+        "hello"
+    );
     assert!(is_executable(&vault.join("kept_dir/sub/run.sh")));
     assert!(
         std::fs::symlink_metadata(vault.join("kept_dir/sub/link"))
@@ -1099,7 +1105,8 @@ fn sync_fetches_directory_from_git_upstream_and_repo_root() {
     );
 
     // 2. followed_dir resolves symlink inside directory
-    let followed_link_meta = std::fs::symlink_metadata(vault.join("followed_dir/sub/link")).unwrap();
+    let followed_link_meta =
+        std::fs::symlink_metadata(vault.join("followed_dir/sub/link")).unwrap();
     assert!(followed_link_meta.is_file());
     assert!(!followed_link_meta.is_symlink());
     assert_eq!(

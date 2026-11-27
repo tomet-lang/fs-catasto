@@ -621,8 +621,7 @@ fn adds_and_replaces_submodule_entry() {
         keep_symlink: false,
         submodule: false,
     };
-    let (replaced, outcome) =
-        add_or_replace_entry(&text, "tools/sisho", &plain_dir, true).unwrap();
+    let (replaced, outcome) = add_or_replace_entry(&text, "tools/sisho", &plain_dir, true).unwrap();
     assert_eq!(outcome, AddOutcome::Replaced);
     assert_eq!(
         replaced,

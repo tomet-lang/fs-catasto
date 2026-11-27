@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
 use hole_engine::Program;
-use tomet_ast::{Declaration as AstDeclaration, Value};
+use tomet_ast::{Attribute as AstAttribute, Value};
 use tomet_scalar::Scalar;
 
 use super::is_inside_workspace;
@@ -89,12 +89,12 @@ pub struct Zone {
 }
 
 /// Parses and validates all `::zone(...)` header declarations.
-pub(super) fn parse_zone_decls(decls: &[&AstDeclaration]) -> Result<Vec<Zone>> {
+pub(super) fn parse_zone_decls(decls: &[&AstAttribute]) -> Result<Vec<Zone>> {
     let mut zones = Vec::new();
     let mut seen_targets = HashSet::new();
 
     for decl in decls {
-        if decl.data.value.is_some() || decl.content.is_some() {
+        if decl.data.meta.is_some() || decl.content.is_some() {
             bail!(
                 "`::zone` takes entries in parentheses, not `{{...}}`: `::zone(\"src\": (require: \"lib.rs\"))`"
             );

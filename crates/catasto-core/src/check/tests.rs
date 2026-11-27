@@ -445,8 +445,14 @@ fn check_submodule_detects_unlocked_missing_modified_remote_and_sparse_drift() {
 
     // 4. Cloned from expected remote without sparse-checkout -> Modified
     std::fs::remove_dir_all(vault.join("deps/tool")).unwrap();
-    catasto_git::clone_submodule(&upstream.url(), &vault.join("deps/tool"), "main", None, None)
-        .unwrap();
+    catasto_git::clone_submodule(
+        &upstream.url(),
+        &vault.join("deps/tool"),
+        "main",
+        None,
+        None,
+    )
+    .unwrap();
     let rep = check(&vault).unwrap();
     assert_eq!(rep.violations.len(), 1);
     assert_eq!(rep.violations[0].kind, ViolationKind::Modified);
@@ -1054,11 +1060,7 @@ fn zone_gitignored_files_and_empty_dirs_do_not_violate_while_untracked_do() {
     let root = tmp.path();
     init_git(root);
 
-    std::fs::write(
-        root.join(".gitignore"),
-        "*.swp\n.DS_Store\ntarget/\n.jj/\n",
-    )
-    .unwrap();
+    std::fs::write(root.join(".gitignore"), "*.swp\n.DS_Store\ntarget/\n.jj/\n").unwrap();
     std::fs::write(
         root.join("catasto.ctmt"),
         "\

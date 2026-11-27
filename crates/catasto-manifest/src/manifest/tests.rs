@@ -14,7 +14,7 @@ fn path_source(path: &str) -> Source {
 
 #[test]
 fn canonical_vocabulary_parses_with_zero_problems() {
-    let doc = tomet_ast_parser::parse_file(VOCABULARY_TMT).unwrap();
+    let doc = tomet_ast_parser::parse_document(VOCABULARY_TMT).unwrap();
     let vocab = Vocabulary::from_file(&doc).expect("canonical catasto vocabulary");
     assert_eq!(vocab.namespace, "catasto");
     let problems = entry_problems_in(&doc);
@@ -80,8 +80,8 @@ fn comments_and_unquoted_values_are_fine() {
 
 #[test]
 fn a_key_that_needs_no_quotes_may_be_bare() {
-    let manifest = Manifest::parse(&format!("{KIND}a.tmt: catasto.local(s)\n")).unwrap();
-    assert_eq!(manifest.managed[0].path, PathBuf::from("a.tmt"));
+    let manifest = Manifest::parse(&format!("{KIND}LICENSE: catasto.local(s)\n")).unwrap();
+    assert_eq!(manifest.managed[0].path, PathBuf::from("LICENSE"));
 }
 
 #[test]
@@ -941,7 +941,8 @@ fn rejects_entries_inside_a_declared_submodule() {
     ))
     .unwrap_err();
     assert!(
-        err.to_string().contains("cannot be inside declared submodule"),
+        err.to_string()
+            .contains("cannot be inside declared submodule"),
         "{err}"
     );
 
@@ -953,7 +954,8 @@ fn rejects_entries_inside_a_declared_submodule() {
     ))
     .unwrap_err();
     assert!(
-        err.to_string().contains("cannot be inside declared submodule"),
+        err.to_string()
+            .contains("cannot be inside declared submodule"),
         "{err}"
     );
 

@@ -454,11 +454,7 @@ fn extract_existing_executable(existing_value_text: &str) -> Option<bool> {
 fn source_call_text(source: &SourceText) -> String {
     match source {
         SourceText::Upstream { name, path, .. } => match path {
-            Some(path) => format!(
-                "catasto.upstream({}, path: {})",
-                scalar(name),
-                quoted(path)
-            ),
+            Some(path) => format!("catasto.upstream({}, path: {})", scalar(name), quoted(path)),
             None => format!("catasto.upstream({})", scalar(name)),
         },
         SourceText::Git { git, rev, path, .. } => {

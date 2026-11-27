@@ -283,7 +283,14 @@ fn add_omitting_path_takes_whole_upstream_or_git_root_and_cleans_dest() {
     // --git without PATH omits `path` and fetches the entire repository root as a directory
     let w_git = World::new();
     w_git.ok(&["init"]);
-    w_git.ok(&["add", "vendor/shared", "--git", w_git.url(), "--rev", "main"]);
+    w_git.ok(&[
+        "add",
+        "vendor/shared",
+        "--git",
+        w_git.url(),
+        "--rev",
+        "main",
+    ]);
     assert_eq!(w_git.read("vendor/shared/a.tmt"), "a one");
     assert_eq!(w_git.read("vendor/shared/sub/b.tmt"), "b one");
     let manifest_git = w_git.read("catasto.ctmt");
@@ -881,7 +888,10 @@ fn cli_add_git_sparse_submodule_and_directory_end_to_end() {
     let diff_out = w.run(&["diff", "--only", "fetched_sub"]);
     assert_eq!(diff_out.status.code(), Some(1));
     let diff_stdout = String::from_utf8_lossy(&diff_out.stdout);
-    assert!(diff_stdout.contains("fetched_sub/stray.txt"), "{diff_stdout}");
+    assert!(
+        diff_stdout.contains("fetched_sub/stray.txt"),
+        "{diff_stdout}"
+    );
 
     w.ok(&["sync"]);
     assert!(!w.exists("fetched_sub/stray.txt"));

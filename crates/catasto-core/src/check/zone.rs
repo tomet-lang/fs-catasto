@@ -54,7 +54,9 @@ impl DirNode {
                 VisibleEntryKind::File | VisibleEntryKind::Symlink => NodeKind::File,
                 VisibleEntryKind::Submodule => NodeKind::Submodule,
             };
-            cur.children.entry(leaf_name.to_owned()).or_insert(leaf_kind);
+            cur.children
+                .entry(leaf_name.to_owned())
+                .or_insert(leaf_kind);
         }
         root
     }
@@ -141,13 +143,7 @@ fn walk_tree(
         } else {
             format!("{rel_dir}/{name}")
         };
-        walk_tree(
-            child_node,
-            &child_rel,
-            zones,
-            &child_inherited,
-            violations,
-        );
+        walk_tree(child_node, &child_rel, zones, &child_inherited, violations);
     }
 }
 

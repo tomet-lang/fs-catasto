@@ -51,13 +51,9 @@ pub fn sha256_dir(path: &Path) -> Result<String> {
     Ok(sha256_tree(&entries))
 }
 
-fn collect_dir_entries(
-    dir: &Path,
-    prefix: &str,
-    entries: &mut Vec<TreeDigestEntry>,
-) -> Result<()> {
-    let read_dir =
-        std::fs::read_dir(dir).with_context(|| format!("cannot read directory {}", dir.display()))?;
+fn collect_dir_entries(dir: &Path, prefix: &str, entries: &mut Vec<TreeDigestEntry>) -> Result<()> {
+    let read_dir = std::fs::read_dir(dir)
+        .with_context(|| format!("cannot read directory {}", dir.display()))?;
     for item in read_dir {
         let item = item.with_context(|| format!("cannot read entry in {}", dir.display()))?;
         let entry_path = item.path();

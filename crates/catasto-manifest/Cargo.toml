@@ -14,7 +14,7 @@ hole-engine = { workspace = true }
 cotomet           = { workspace = true }
 tomet-ast         = { workspace = true }
 tomet-ast-parser  = { workspace = true }
-tomet-declaration = { workspace = true }
+tomet-attribute   = { workspace = true }
 tomet-hole        = { workspace = true }
 tomet-scalar      = { workspace = true }
 tomet-semantics   = { workspace = true }

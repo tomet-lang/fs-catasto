@@ -76,9 +76,7 @@ pub fn lock(root: &Path) -> Result<Lock> {
                 let commit = existing
                     .get_submodule(&managed.path)
                     .filter(|locked| {
-                        locked.git == sub.git
-                            && locked.rev == sub.rev
-                            && locked.subpath == sub.path
+                        locked.git == sub.git && locked.rev == sub.rev && locked.subpath == sub.path
                     })
                     .and_then(|r| r.commit.clone())
                     .or_else(|| {

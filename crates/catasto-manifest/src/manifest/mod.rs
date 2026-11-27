@@ -57,7 +57,7 @@ pub const VOCABULARY_TMT: &str =
     include_str!("../../../../tmtroot/schema/catasto@0.1.0.vocabulary.tmt");
 
 static VOCABULARY: LazyLock<Vocabulary> = LazyLock::new(|| {
-    let doc = tomet_ast_parser::parse_file(VOCABULARY_TMT)
+    let doc = tomet_ast_parser::parse_document(VOCABULARY_TMT)
         .expect("embedded catasto@0.1.0.vocabulary.tmt must parse");
     Vocabulary::from_file(&doc).expect("embedded catasto@0.1.0.vocabulary.tmt must be a vocabulary")
 });

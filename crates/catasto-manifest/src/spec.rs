@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use tomet_spec::Config;
 use tomet_spec::blueprint::{
-    CtmtBlueprintSpec, EnumVariantExpr, HeaderAttrSpec, SeatExpr, TupleSpec, TypeArg,
-    TypeArgValue, ValueSpec,
+    CtmtBlueprintSpec, EnumVariantExpr, HeaderAttrSpec, SeatExpr, TupleSpec, TypeArg, TypeArgValue,
+    ValueSpec,
 };
 use tomet_spec::schema::{ConfigGroupSpec, ConfigSpecProvider};
 
@@ -231,7 +231,7 @@ mod tests {
     fn blueprint_spec_self_checks_and_validates_repo_manifest() {
         let spec = blueprint_spec();
         let rendered = tomet_spec::blueprint::render(&spec, &PrinterConfig::default());
-        let bp_ast = tomet_ast_parser::parse_data_file(&rendered)
+        let bp_ast = tomet_ast_parser::parse_data_document(&rendered)
             .expect("rendered blueprint parses as valid cotomet");
 
         let vocab = crate::manifest::vocabulary().clone();
@@ -243,8 +243,8 @@ mod tests {
         );
 
         let repo_manifest_src = include_str!("../../../catasto.ctmt");
-        let repo_manifest =
-            tomet_ast_parser::parse_data_file(repo_manifest_src).expect("repo catasto.ctmt parses");
+        let repo_manifest = tomet_ast_parser::parse_data_document(repo_manifest_src)
+            .expect("repo catasto.ctmt parses");
         let doc_bindings = tomet_semantics::Bindings::for_document(&repo_manifest, [vocab.clone()]);
         let doc_errors = tomet_validator_blueprint::validate_ctmt_against_blueprint(
             &repo_manifest,
@@ -256,7 +256,7 @@ mod tests {
             "repo catasto.ctmt failed blueprint validation: {doc_errors:?}"
         );
 
-        let valid_tuple = tomet_ast_parser::parse_data_file(
+        let valid_tuple = tomet_ast_parser::parse_data_document(
             r#"::kind(catasto, version: "0.1.0")
 "a": (catasto.git("https://example.com/a.git"), symlink: keep)
 "b": (catasto.git("https://example.com/b.git"), submodule: true)
@@ -273,7 +273,7 @@ mod tests {
             .is_empty()
         );
 
-        let invalid_symlink = tomet_ast_parser::parse_data_file(
+        let invalid_symlink = tomet_ast_parser::parse_data_document(
             r#"::kind(catasto, version: "0.1.0")
 "a": (catasto.git("https://example.com/a.git"), symlink: invalid)
 "#,

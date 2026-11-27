@@ -254,10 +254,7 @@ fn describe(source: &Source, upstream: Option<&UpstreamRef>, symlink: Symlink) -
     }
 }
 
-fn describe_submodule(
-    sub: &crate::manifest::Submodule,
-    upstream: Option<&UpstreamRef>,
-) -> String {
+fn describe_submodule(sub: &crate::manifest::Submodule, upstream: Option<&UpstreamRef>) -> String {
     if let Some(u) = upstream {
         return match &u.path {
             Some(p) => format!("submodule {}:{}", u.name, p.display()),

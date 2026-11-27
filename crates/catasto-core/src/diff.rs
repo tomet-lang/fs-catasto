@@ -106,9 +106,11 @@ pub fn diff_file(file: &PlannedFile) -> Result<Option<String>> {
                 }
             }
         }
-        Err(e) if is_missing_or_not_dir(&e) => {
-            Ok(Some(diff_missing_content(&file.path, &file.content, &note)?))
-        }
+        Err(e) if is_missing_or_not_dir(&e) => Ok(Some(diff_missing_content(
+            &file.path,
+            &file.content,
+            &note,
+        )?)),
         Err(e) => Err(e).with_context(|| format!("cannot inspect {}", dest_path.display())),
     }
 }
@@ -152,8 +154,8 @@ fn render_removed_entry(rel_display: &Path, disk_path: &Path, is_symlink: bool) 
             disk_target.display()
         ));
     }
-    let disk_bytes = std::fs::read(disk_path)
-        .with_context(|| format!("cannot read {}", disk_path.display()))?;
+    let disk_bytes =
+        std::fs::read(disk_path).with_context(|| format!("cannot read {}", disk_path.display()))?;
     match std::str::from_utf8(&disk_bytes) {
         Ok(d) => Ok(TextDiff::from_lines(d, "")
             .unified_diff()
@@ -235,7 +237,8 @@ fn diff_dir(file: &PlannedFile, entries: &[DirEntry], note: &str) -> Result<Opti
             }
         }
         Err(e) => {
-            return Err(e).with_context(|| format!("cannot inspect {}", file.destination.display()));
+            return Err(e)
+                .with_context(|| format!("cannot inspect {}", file.destination.display()));
         }
     }
 
@@ -248,11 +251,7 @@ fn diff_dir(file: &PlannedFile, entries: &[DirEntry], note: &str) -> Result<Opti
 
 /// Collects `(rel_path, abs_path, is_symlink)` for all non-directory entries under `dir`, sorted by `rel_path`.
 fn collect_disk_entries(dir: &Path) -> Result<Vec<(PathBuf, PathBuf, bool)>> {
-    fn walk(
-        dir: &Path,
-        prefix: &Path,
-        out: &mut Vec<(PathBuf, PathBuf, bool)>,
-    ) -> Result<()> {
+    fn walk(dir: &Path, prefix: &Path, out: &mut Vec<(PathBuf, PathBuf, bool)>) -> Result<()> {
         let read_dir = std::fs::read_dir(dir)
             .with_context(|| format!("cannot read directory {}", dir.display()))?;
         for item in read_dir {
