@@ -44,7 +44,8 @@ flake-parts.lib.mkFlake { inherit inputs; } {
           paths = [
             sishoPkgs.sisho
             tometPkgs.tomet
-            tometPkgs.tomet-lsp
+            inputs.tomet-convert.packages.${system}.tomet-convert
+            inputs.editors.packages.${system}.tomet-lsp
             twritPkgs.twrit
             shelfPkgs.tomet-shelf
           ];

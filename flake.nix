@@ -39,6 +39,20 @@
       inputs.catasto.follows = "";
       inputs.sisho.follows = "";
     };
+    tomet-convert = {
+      url = "github:tomet-lang/tomet-convert";
+      inputs.tomet.follows = "";
+      inputs.twrit.follows = "";
+      inputs.catasto.follows = "";
+      inputs.sisho.follows = "";
+    };
+    editors = {
+      url = "github:tomet-lang/editors";
+      inputs.tomet.follows = "";
+      inputs.twrit.follows = "";
+      inputs.catasto.follows = "";
+      inputs.sisho.follows = "";
+    };
     twrit = {
       url = "github:tomet-lang/twrit";
       inputs.tomet.follows = "";

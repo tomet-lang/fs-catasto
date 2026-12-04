@@ -2,7 +2,7 @@
 ::id(config-vault)
 ::macro(
   copyright:    "(C) 2026 Tomet Projects"
-  generated_by: @comment[ Generated from $(1). Edit that, then `tomet export .`. ]
+  generated_by: @comment[ Generated from $(1). Edit that, then `tomet-convert .`. ]
 )
 ::vocabulary(
   @file(tmtroot/schema/catasto@0.1.0.vocabulary.tmt)
