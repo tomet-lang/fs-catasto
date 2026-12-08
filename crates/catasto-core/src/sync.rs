@@ -425,8 +425,8 @@ fn run_dry_run(
 ///
 /// A git URL has one bare clone in the cache, which two readers must not
 /// update at once, so the entries are grouped by URL: different URLs are read
-/// at the same time, each on a thread that holds a jobserver token, and the
-/// entries of one URL one after another. The results go back by the position
+/// at the same time, within the jobserver budget (`jobserver_pool::map`), and
+/// the entries of one URL one after another. The results go back by the position
 /// of the entry, so what `sync` writes, and which error it reports first,
 /// does not depend on which thread finished first.
 fn fetch_git(
@@ -465,31 +465,18 @@ fn fetch_git(
         None => GitCache::new(GitCache::default_dir()?),
     };
 
-    let groups: Vec<Vec<(usize, Result<Fetched>)>> = std::thread::scope(|scope| {
-        let cache = &cache;
-        let handles: Vec<_> = by_url
-            .iter()
-            .map(|(url, indices)| {
-                scope.spawn(move || {
-                    let _token = jobserver_gate::acquire();
-                    indices
-                        .iter()
-                        .map(|&index| {
-                            (
-                                index,
-                                fetch_entry(cache, url, mode, lock, &manifest.managed[index]),
-                            )
-                        })
-                        .collect()
+    let groups: Vec<Vec<(usize, Result<Fetched>)>> =
+        jobserver_pool::map(&by_url, |(url, indices)| {
+            indices
+                .iter()
+                .map(|&index| {
+                    (
+                        index,
+                        fetch_entry(&cache, url, mode, lock, &manifest.managed[index]),
+                    )
                 })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|handle| handle.join().expect("a git fetch thread panicked"))
-            .collect()
-    });
-    jobserver_gate::reclaim_implicit_token();
+                .collect()
+        });
 
     for (index, result) in groups.into_iter().flatten() {
         results[index] = Some(result);

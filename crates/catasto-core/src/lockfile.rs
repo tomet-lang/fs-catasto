@@ -24,7 +24,6 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use rayon::prelude::*;
 
 use catasto_digest::{sha256_dir, sha256_file, sha256_link};
 pub use catasto_manifest::lock::{LOCK_FILE, Lock, LockMode, Locked, LockedSubmodule};
@@ -182,9 +181,8 @@ pub(crate) fn write_lock_selected_with_hashes(
         })
         .collect();
 
-    let locked_results: Result<Vec<Option<Locked>>> = file_entries
-        .into_par_iter()
-        .map(|(path, source, symlink)| {
+    let locked_results: Result<Vec<Option<Locked>>> =
+        jobserver_pool::map(file_entries, |(path, source, symlink)| {
             if !selected(&path) {
                 let kept = previous
                     .get(&path)
@@ -192,7 +190,6 @@ pub(crate) fn write_lock_selected_with_hashes(
                     .cloned();
                 return Ok(kept);
             }
-            let _token = jobserver_gate::acquire();
             let file = root.join(&path);
             let meta = match std::fs::symlink_metadata(&file) {
                 Ok(m) => m,
@@ -257,8 +254,8 @@ pub(crate) fn write_lock_selected_with_hashes(
                 symlink,
             }))
         })
+        .into_iter()
         .collect();
-    jobserver_gate::reclaim_implicit_token();
 
     let locked: Vec<Locked> = locked_results?.into_iter().flatten().collect();
 

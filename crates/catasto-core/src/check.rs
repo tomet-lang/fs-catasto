@@ -4,7 +4,6 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use rayon::prelude::*;
 
 use crate::lockfile::Lock;
 use crate::manifest::{Managed, ManagedKind, Manifest, Source, Submodule, Symlink};
@@ -146,10 +145,8 @@ pub(crate) fn check_managed(
     manifest: &Manifest,
     lock: &Lock,
 ) -> Result<Vec<Violation>> {
-    let entry_violations: Result<Vec<Vec<Violation>>> = manifest
-        .managed
-        .par_iter()
-        .map(|managed| {
+    let entry_violations: Result<Vec<Vec<Violation>>> =
+        jobserver_pool::map(&manifest.managed, |managed| {
             let kinds = check_entry(root, lock, managed)?;
             let v = kinds
                 .into_iter()
@@ -160,8 +157,8 @@ pub(crate) fn check_managed(
                 .collect();
             Ok(v)
         })
+        .into_iter()
         .collect();
-    jobserver_gate::reclaim_implicit_token();
 
     let mut violations: Vec<Violation> = entry_violations?.into_iter().flatten().collect();
 
@@ -207,7 +204,6 @@ pub(crate) fn check_managed(
 }
 
 fn check_entry(root: &Path, lock: &Lock, managed: &Managed) -> Result<Vec<ViolationKind>> {
-    let _token = jobserver_gate::acquire();
     match &managed.kind {
         ManagedKind::File {
             source,
