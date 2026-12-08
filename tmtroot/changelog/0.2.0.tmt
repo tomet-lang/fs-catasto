@@ -1,0 +1,97 @@
+::kind(changelog)
+
+::id(changelog-0-2-0)
+
+::export(type: commonmark, path: docs/changelog/0.2.0.md)
+
+::meta(
+  lang: en
+)
+
+@comment[Generated from tmtroot/changelog/0.2.0.tmt. Edit that, then `tomet-convert .`.]
+
+=[ 0.2.0 ]
+
+Released on 2026-12-08.
+
+==[ Breaking Changes ]
+
+- migrate catasto vocabulary and schemas to 0.1.0
+- @strong[check]: evaluate zones over the git-visible tree
+- unify upstream root into path and move symlink/submodule to entry options
+- unify catasto.repo into catasto.git with directory and sparse-checkout submodule support
+- @strong[manifest]: read the header through the catasto vocabulary's ::attribute table
+- read the manifest as catasto.ctmt on cotomet
+- @strong[core]: read the manifest as catasto.motm on motem 0.3
+
+==[ Features ]
+
+- @strong[tomet]: follow tomet v0.6.0 and tomet-hole v0.2.0
+- @strong[spec]: add catasto spec blueprint and generate catasto@1.0.0.blueprint.ctmt
+- @strong[zone]: add ::zone directory rules powered by tomet-hole
+- @strong[manifest,core]: add catasto.repo(...) constructor and .gitmodules support
+- @strong[manifest]: migrate manifest to catasto vocabulary constructors
+- @strong[manifest]: let an entry declare its executable mode
+- @strong[cli]: add --all flag for multi-workspace discovery and sweep
+- preserve and verify git executable mode
+- @strong[cli]: add --dry-run flag to catasto sync
+- @strong[cli]: add catasto diff command
+- @strong[cli]: add --force flag to catasto upstream add
+- @strong[cli]: add catasto spec command for CLI and manifest specification generation
+- @strong[cli]: add --force flag to catasto add
+- @strong[cli]: add --keep-symlink flag to catasto add
+- @strong[cli]: default the add path to the destination
+- follow or keep symlinks in git sources
+- init, add, remove, upstream and list; sync --only; a hint in check
+- @strong[sync]: read different git URLs at the same time
+- @strong[nix]: put a git behind the catasto package
+- @strong[manifest]: name a place once with ::upstreams
+- @strong[core]: read the manifest in motem keyed by path and write the lock as JSON
+- @strong[core]: add git sources pinned to a commit
+- @strong[core]: add manifest, lock, check and sync for local-path sources
+- add the catasto CLI and core crate with a check command
+
+==[ Fixes ]
+
+- @strong[core]: make sync set the executable bits to the source's, whatever the old lock said
+- @strong[cli]: make --all find every catasto.ctmt under the root, nested ones included
+- @strong[core]: report catasto.ctmt and catasto.lock spelled in another case
+
+==[ Performance ]
+
+- avoid redundant reads and parallelise hashing in check and lock
+
+==[ Other ]
+
+- format workspace
+- take tomet-convert and tomet-lsp from their own repos
+- @strong[deps]: update tomet-hole and use \<?version> in catasto.ctmt
+- @strong[deps]: follow tomet 3b7e771c and update sisho in flake.lock
+- @strong[schema]: remove leftover tmtroot/schema/blueprints/catasto@1.0.0.blueprint.ctmt
+- @strong[schema]: flatten tmtroot/schema directory structure
+- @strong[deps]: follow tomet 115afe91, sync commonfiles, and update flake.lock
+- update flake.lock and .editorconfig, and format the manifests and zone code
+- fix .writ.tmt syntax, sync catasto, and update API docs
+- format workspace and update tmt files
+- @strong[nix]: update flake inputs and formatter config
+- migrate .tmt files to current tomet syntax and constructor manifest
+- follow tomet main (declarations, vault.config.tmt)
+- @strong[deps]: sync tomet to latest 0.5.0
+- extract catasto-manifest crate and prune unused dependencies
+- @strong[core]: modularize manifest and edit and separate module tests
+- @strong[just]: add a bench recipe over a synthetic workspace
+- @strong[git]: apply rustfmt to tree and testing
+- @strong[git]: split monolithic lib.rs into focused internal modules
+- take the common files from commonfiles' base/
+- build the packages and send them to Cachix
+- take the common files through catasto
+- @strong[deps]: take the sisho that carries cotomet
+- format the workspace members in Cargo.toml
+- drop the nix build note from catasto-next
+- sort the catasto_digest and catasto_git imports
+- @strong[deps]: take tomet 0.3 and the ::name declarations
+- @strong[core]: split catasto-git and catasto-digest out of catasto-core
+- take the vocabularies in the new :: syntax from the vocabularies repository
+- take the writ and rust vocabularies from the vocabularies repository
+- manage the rust and writ vocabularies with catasto
+- initialize repository scaffold
