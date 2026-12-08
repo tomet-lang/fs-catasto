@@ -1,0 +1,162 @@
+name: Release
+
+# Pushing a tag `vX.Y.Z` publishes a GitHub Release: the `catasto` binary
+# for each platform below, with the release's changelog page,
+# `docs/changelog/X.Y.Z.md` (exported from `tmtroot/changelog/X.Y.Z.tmt`), as the
+# notes. Nothing is published to crates.io.
+#
+# Before tagging: run `sisho release` (or `sisho-release`) and `tomet-convert .`
+# so the workspace version and `docs/changelog/X.Y.Z.md` are up to date, then
+# tag that commit. The `check` job refuses a tag whose version is not the
+# workspace's, or that has no changelog page.
+#
+# Running the workflow by hand (workflow_dispatch) builds the archives and
+# keeps them as workflow artifacts, without the checks or a Release: a dry
+# run of the builds.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Version · Changelog
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: The tag is the workspace version
+        run: |
+          version="$(cargo pkgid -p catasto-cli | sed 's/.*[@#]//')"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but the workspace version is $version"
+            exit 1
+          fi
+
+      - name: The release has its changelog page
+        run: |
+          page="docs/changelog/${GITHUB_REF_NAME#v}.md"
+          if [ ! -s "$page" ]; then
+            echo "::error::no $page; run sisho-release and tomet-convert . before tagging"
+            exit 1
+          fi
+          cp "$page" notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x86_64-unknown-linux-musl
+            targets: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - name: aarch64-unknown-linux-musl
+            targets: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          # Build both macOS architectures on a single macos-latest runner to
+          # avoid runner-allocation cancellations from requesting two macOS
+          # runners simultaneously.
+          - name: apple-darwin
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            os: macos-latest
+          - name: x86_64-pc-windows-msvc
+            targets: x86_64-pc-windows-msvc
+            os: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - name: musl toolchain
+        if: contains(matrix.targets, 'musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          IFS=',' read -ra targets <<< '${{ matrix.targets }}'
+          for target in "${targets[@]}"; do
+            echo "CC_${target//-/_}=musl-gcc" >> "$GITHUB_ENV"
+          done
+
+      - name: Build
+        run: |
+          IFS=',' read -ra targets <<< '${{ matrix.targets }}'
+          for target in "${targets[@]}"; do
+            cargo build --release --locked --target "$target" -p catasto-cli
+          done
+
+      - name: Package
+        run: |
+          IFS=',' read -ra targets <<< '${{ matrix.targets }}'
+          for target in "${targets[@]}"; do
+            name="catasto-${GITHUB_REF_NAME}-${target}"
+            bin="target/${target}/release"
+            mkdir -p "dist/$name"
+            cp README.md LICENSE-APACHE LICENSE-MIT "dist/$name/"
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              cp "$bin/catasto.exe" "dist/$name/"
+              (
+                cd dist
+                archive="$name.zip"
+                7z a "$archive" "$name" > /dev/null
+                sha256sum "$archive" > "$archive.sha256"
+              )
+            else
+              cp "$bin/catasto" "dist/$name/"
+              (
+                cd dist
+                archive="$name.tar.gz"
+                tar -czf "$archive" "$name"
+                shasum -a 256 "$archive" > "$archive.sha256"
+              )
+            fi
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catasto-${{ matrix.name }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sha256
+
+  release:
+    name: GitHub Release
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file artifacts/notes/notes.md \
+            artifacts/catasto-*/*

@@ -37,6 +37,15 @@
       },
       "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
     },
+    ".github/workflows/pages.yml": {
+      "sha256": "d7aa701fa1807979e7b8c344d4d9ecf7d9a9b586cfdb18b65bcdb0114cf2816c",
+      "source": {
+        "git": "https://github.com/tomet-lang/commonfiles.git",
+        "rev": "main",
+        "path": "base/.github/workflows/pages.yml"
+      },
+      "commit": "436b35213b1f0efd3b1cfdae025e8533997d497b"
+    },
     "CLAUDE.md": {
       "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
       "source": {
@@ -162,24 +171,6 @@
         "path": "base/tmtroot/dev/howto/nix.tmt"
       },
       "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
-    },
-    "tmtroot/schema/rust@1.0.0.vocabulary.tmt": {
-      "sha256": "41b022ca9a034d7894d041039fc85fb793a4e5149da52ccc3191e88056430209",
-      "source": {
-        "git": "https://github.com/tomet-lang/vocabularies.git",
-        "rev": "main",
-        "path": "vocabularies/rust/rust@1.0.0.vocabulary.tmt"
-      },
-      "commit": "7c8a43e240bfb5680d24e9711c4a42f09df4e75f"
-    },
-    "tmtroot/schema/writ@1.0.0.vocabulary.tmt": {
-      "sha256": "2662a7f93d70d90f0e6de79a333036a01e89875b6ceeb11f5a7207e263ef4677",
-      "source": {
-        "git": "https://github.com/tomet-lang/vocabularies.git",
-        "rev": "main",
-        "path": "vocabularies/writ/writ@1.0.0.vocabulary.tmt"
-      },
-      "commit": "7c8a43e240bfb5680d24e9711c4a42f09df4e75f"
     }
   }
 }
