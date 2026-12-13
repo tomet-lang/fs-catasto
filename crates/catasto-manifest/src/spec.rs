@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use tomet_spec::Config;
 use tomet_spec::blueprint::{
-    CtmtBlueprintSpec, EnumVariantExpr, HeaderAttrSpec, SeatExpr, TupleSpec, TypeArg, TypeArgValue,
-    ValueSpec,
+    CtmtBlueprintSpec, EnumVariantExpr, HeaderAttrSpec, ScopeSpec, SeatExpr, TupleSpec, TypeArg,
+    TypeArgValue, TypeDefSpec, ValueSpec,
 };
 use tomet_spec::schema::{ConfigGroupSpec, ConfigSpecProvider};
 
@@ -113,12 +113,12 @@ pub fn all_manifest_specs() -> Vec<ConfigGroupSpec> {
 /// Returns the cotomet blueprint schema (`catasto@0.1.0.blueprint.ctmt`) for `catasto.ctmt`.
 ///
 /// Reflects the exact header attributes (`::upstream`, `::zone`) and body entry shapes
-/// accepted by [`crate::Manifest::parse`]:
+/// accepted by [`crate::Manifest::parse`], including arbitrarily nested scopes in all three:
 ///
-/// - `::upstream(<$string(optional: true)>: <$catasto.git>)`
-/// - `::zone(<$string(optional: true)>: (...))` with `require`, `allow`, `deny`, `ignore`,
-///   `recursive`, and nested `files` / `dirs` `(require, allow, deny)` rule tuples
-/// - Top-level entries mapping workspace paths (`<$string>`) to a source constructor
+/// - `::upstream(...)` mapping names (or nested scopes) to `catasto.git(...)`
+/// - `::zone(...)` mapping target path patterns (or nested scopes) to zone rules with
+///   `require`, `allow`, `deny`, `ignore`, `recursive`, and `files` / `dirs` rule tuples
+/// - Body entries mapping workspace paths (or nested scopes) to a source constructor
 ///   (`catasto.git`, `catasto.upstream`, `catasto.local`), or a tuple pairing a
 ///   source constructor with optional `executable: bool`, `symlink: "follow" | "keep"`,
 ///   and `submodule: bool`
@@ -136,6 +136,15 @@ pub fn blueprint_spec() -> CtmtBlueprintSpec {
     let optional_entry_rules =
         SeatExpr::enum_of([EnumVariantExpr::tuple(entry_rules_tuple)]).optional();
 
+    let zone_rule = TupleSpec::map()
+        .fixed("require", zone_pattern_list.clone())
+        .fixed("allow", zone_pattern_list.clone())
+        .fixed("deny", zone_pattern_list.clone())
+        .fixed("ignore", zone_pattern_list)
+        .fixed("recursive", SeatExpr::bool().optional())
+        .fixed("files", optional_entry_rules.clone())
+        .fixed("dirs", optional_entry_rules);
+
     let file_sources = || {
         [
             EnumVariantExpr::constructor("catasto", "git"),
@@ -150,7 +159,7 @@ pub fn blueprint_spec() -> CtmtBlueprintSpec {
     ])
     .optional();
 
-    let top_level_entry = SeatExpr::enum_of([
+    let entry_value = SeatExpr::enum_of([
         EnumVariantExpr::enum_of(file_sources()),
         EnumVariantExpr::tuple(
             TupleSpec::new()
@@ -161,35 +170,64 @@ pub fn blueprint_spec() -> CtmtBlueprintSpec {
         ),
     ]);
 
+    let upstream_member = SeatExpr::enum_of([
+        EnumVariantExpr::constructor("catasto", "git"),
+        EnumVariantExpr::named("upstream_scope"),
+    ]);
+    let zone_member = SeatExpr::enum_of([
+        EnumVariantExpr::named("zone_rule"),
+        EnumVariantExpr::named("zone_scope"),
+    ]);
+    let body_member = SeatExpr::enum_of([
+        EnumVariantExpr::named("entry"),
+        EnumVariantExpr::named("entry_scope"),
+    ]);
+
     CtmtBlueprintSpec::new("catasto")
+        .type_def(
+            TypeDefSpec::scope(
+                "upstream_scope",
+                ScopeSpec::new().dynamic(SeatExpr::string().optional(), upstream_member.clone()),
+            )
+            .comment("Recursive scope of named upstream git repositories."),
+        )
+        .type_def(
+            TypeDefSpec::value("zone_rule", zone_rule)
+                .comment("Directory schema and path matching rule."),
+        )
+        .type_def(
+            TypeDefSpec::scope(
+                "zone_scope",
+                ScopeSpec::new().dynamic(SeatExpr::string().optional(), zone_member.clone()),
+            )
+            .comment("Recursive scope of directory schema rules."),
+        )
+        .type_def(
+            TypeDefSpec::value("entry", entry_value)
+                .comment("Single managed file, directory, or submodule entry."),
+        )
+        .type_def(
+            TypeDefSpec::scope(
+                "entry_scope",
+                ScopeSpec::new().dynamic(SeatExpr::string().optional(), body_member.clone()),
+            )
+            .comment("Recursive scope of managed entries."),
+        )
         .header_attr(
             HeaderAttrSpec::new(
                 "upstream",
-                TupleSpec::map().dynamic(
-                    SeatExpr::string().optional(),
-                    SeatExpr::constructor("catasto", "git"),
-                ),
+                TupleSpec::map().dynamic(SeatExpr::string().optional(), upstream_member),
             )
             .comment("Named upstream git repositories."),
         )
         .header_attr(
             HeaderAttrSpec::new(
                 "zone",
-                TupleSpec::map().dynamic(
-                    SeatExpr::string().optional(),
-                    TupleSpec::map()
-                        .fixed("require", zone_pattern_list.clone())
-                        .fixed("allow", zone_pattern_list.clone())
-                        .fixed("deny", zone_pattern_list.clone())
-                        .fixed("ignore", zone_pattern_list)
-                        .fixed("recursive", SeatExpr::bool().optional())
-                        .fixed("files", optional_entry_rules.clone())
-                        .fixed("dirs", optional_entry_rules),
-                ),
+                TupleSpec::map().dynamic(SeatExpr::string().optional(), zone_member),
             )
             .comment("Directory schema and path matching rules."),
         )
-        .body(TupleSpec::map().dynamic(SeatExpr::string(), top_level_entry))
+        .body(ScopeSpec::new().dynamic(SeatExpr::string().optional(), body_member))
 }
 
 #[cfg(test)]

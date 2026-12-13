@@ -13,7 +13,10 @@ use tomet_semantics::Constructed;
 
 use super::upstream::Header;
 use super::zone::Zone;
-use super::{MANIFEST_FILE, is_inside_workspace, is_relative_inside, reject_misnamed, vocabulary};
+use super::{
+    MANIFEST_FILE, flatten_bindings, is_inside_workspace, is_relative_inside, reject_misnamed,
+    vocabulary,
+};
 
 /// The set of files and directory zones catasto manages in a workspace.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -392,7 +395,10 @@ fn split_entry_value<'a>(path: &str, value: &'a Value) -> Result<(&'a Value, Ent
                 );
             }
             let mut options = EntryOptions::default();
-            for (key, val) in tuple.named() {
+            for (key, member) in tuple.bindings().named() {
+                let Some(val) = member.as_value() else {
+                    bail!("{path}: entry field `{key}` must be a value, not a scope");
+                };
                 match key {
                     "executable" => {
                         let Value::Scalar(Scalar::Bool(b)) = val else {
@@ -560,18 +566,13 @@ impl Manifest {
     pub fn parse(text: &str) -> Result<Self> {
         let file = cotomet::parse_document(text).map_err(|e| anyhow!("{e}"))?;
         let header = Header::from_header(&file.header)?;
-        let body = Value::from(file.body);
-        let Value::Tuple(entries) = &body else {
-            bail!("manifest body must be a map from workspace paths to entries");
-        };
+        let entries = flatten_bindings(file.body.bindings(), "path")?;
 
         let mut managed = Vec::with_capacity(entries.len());
-        for entry in entries.entries() {
-            let Some(path) = entry.name() else {
-                bail!("manifest entry must have a workspace path key");
-            };
-            let (call_value, options) = split_entry_value(path, entry.value())?;
-            let (kind, upstream) = parse_entry(path, call_value, options, &header)?;
+        for (path, cotomet_val) in entries {
+            let value = Value::from(cotomet_val.clone());
+            let (call_value, options) = split_entry_value(&path, &value)?;
+            let (kind, upstream) = parse_entry(&path, call_value, options, &header)?;
             managed.push(Managed {
                 path: path.into(),
                 upstream,

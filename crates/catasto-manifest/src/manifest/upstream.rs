@@ -8,8 +8,8 @@ use tomet_scalar::Scalar;
 use tomet_type::Version;
 
 use super::types::parse_git_call;
-use super::vocabulary;
 use super::zone::{Zone, parse_zone_decls};
+use super::{flatten_bindings, vocabulary};
 
 /// What `::upstream` names: a git repository at a `rev`, and the directory
 /// of it that the entries' `path`s are relative to.
@@ -91,32 +91,33 @@ impl Header {
         let mut named = Vec::new();
         let mut seen_names = HashSet::new();
         for decl in upstream_decls {
-            if decl.data.meta.is_some() || decl.content.is_some() {
+            if decl.content.is_some() {
                 bail!(
-                    "`::upstream` takes entries in parentheses, not `{{...}}`: `::upstream(name: catasto.git(\"…\", rev: main))`"
+                    "`::upstream` takes entries in parentheses, not `[...]`: `::upstream(name: catasto.git(\"…\", rev: main))`"
                 );
             }
-            let Some(args) = &decl.data.args else {
+            let Some(args) = &decl.args else {
                 bail!(
                     "`::upstream` needs named entries: `::upstream(name: catasto.git(\"…\", rev: main))`"
                 );
             };
-            if !args.has_no_unnamed() {
+            if !args.has_no_items() {
                 bail!(
                     "`::upstream` entries must be named: `::upstream(name: catasto.git(\"…\", rev: main))`"
                 );
             }
-            if !args.is_empty() && !has_kind {
+            let entries = flatten_bindings(args.bindings(), "upstream")?;
+            if !entries.is_empty() && !has_kind {
                 bail!(
                     "`catasto` constructors require `::kind(catasto, version: \"0.1.0\")` at the top of the manifest"
                 );
             }
-            for (name, value) in args.named() {
-                if !seen_names.insert(name.to_owned()) {
+            for (name, value) in entries {
+                if !seen_names.insert(name.clone()) {
                     bail!("upstream `{name}` is declared twice");
                 }
-                let upstream = parse_upstream_entry(name, value)?;
-                named.push((name.to_owned(), upstream));
+                let upstream = parse_upstream_entry(&name, value)?;
+                named.push((name, upstream));
             }
         }
 

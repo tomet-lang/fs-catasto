@@ -30,10 +30,12 @@
 //! the same [`Source`] either way, while [`UpstreamRef`] keeps the declared
 //! upstream provenance.
 
+use std::collections::HashSet;
 use std::path::{Component, Path};
 use std::sync::LazyLock;
 
 use anyhow::{Result, bail};
+use tomet_ast::{BindingKey, Bindings, Member};
 use tomet_semantics::Vocabulary;
 
 #[cfg(test)]
@@ -96,4 +98,46 @@ pub fn is_relative_inside(path: &Path) -> bool {
 
 pub fn is_inside_workspace(path: &Path) -> bool {
     is_relative_inside(path)
+}
+
+/// Recursively flattens `bindings` by concatenating each nested scope key directly onto
+/// its parent prefix with no separator (`"{prefix}{key}"`).
+///
+/// Empty scopes emit zero entries and are ignored. Returns an error if two entries
+/// produce the same concatenated key.
+pub(crate) fn flatten_bindings<'a, V, K: BindingKey>(
+    bindings: &'a Bindings<V, K>,
+    item_kind: &str,
+) -> Result<Vec<(String, &'a V)>> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    flatten_bindings_inner(bindings, "", item_kind, &mut seen, &mut out)?;
+    Ok(out)
+}
+
+fn flatten_bindings_inner<'a, V, K: BindingKey>(
+    bindings: &'a Bindings<V, K>,
+    prefix: &str,
+    item_kind: &str,
+    seen: &mut HashSet<String>,
+    out: &mut Vec<(String, &'a V)>,
+) -> Result<()> {
+    for (key, member) in bindings.entries() {
+        let Some(name) = key.as_name() else {
+            bail!("{item_kind} key must be a name, not `{key}`");
+        };
+        let full_key = format!("{prefix}{name}");
+        match member {
+            Member::Scope(scope) => {
+                flatten_bindings_inner(scope.bindings(), &full_key, item_kind, seen, out)?;
+            }
+            Member::Value(val) => {
+                if !seen.insert(full_key.clone()) {
+                    bail!("{item_kind} `{full_key}` is declared twice");
+                }
+                out.push((full_key, val));
+            }
+        }
+    }
+    Ok(())
 }

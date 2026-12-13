@@ -12,6 +12,7 @@ publish                = false
 hole-engine = { workspace = true }
 # --- Tomet ---
 cotomet          = { workspace = true }
+cotomet-edit     = { workspace = true }
 tomet-ast        = { workspace = true }
 tomet-ast-parser = { workspace = true }
 tomet-attribute  = { workspace = true }

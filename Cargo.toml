@@ -25,18 +25,19 @@ catasto-manifest = { path = "crates/catasto-manifest" }
 hole-engine    = { git = "https://github.com/tomet-lang/tomet-hole.git", tag = "v0.2.0" }
 jobserver-pool = { git = "https://github.com/tomet-lang/jobserver-pool.git" }
 #--- Tomet ---
-cotomet                   = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
-tomet-ast                 = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
-tomet-ast-parser          = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
-tomet-attribute           = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
-tomet-config              = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+cotomet                   = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+cotomet-edit              = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+tomet-ast                 = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+tomet-ast-parser          = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+tomet-attribute           = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+tomet-config              = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
 tomet-hole                = { git = "https://github.com/tomet-lang/tomet-hole.git", tag = "v0.2.0" }
-tomet-load-config         = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
-tomet-scalar              = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
-tomet-semantics           = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
-tomet-spec                = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
-tomet-type                = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
-tomet-validator-blueprint = { git = "https://github.com/tomet-lang/tomet.git", tag = "v0.6.0" }
+tomet-load-config         = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+tomet-scalar              = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+tomet-semantics           = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+tomet-spec                = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+tomet-type                = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
+tomet-validator-blueprint = { git = "https://github.com/tomet-lang/tomet.git", branch = "main" }
 #--- Crates.io ---
 anyhow     = "1"
 clap       = { version = "4.6", features = ["derive"] }

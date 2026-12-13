@@ -274,7 +274,7 @@ fn add_omitting_path_takes_whole_upstream_or_git_root_and_cleans_dest() {
     let manifest = w.read("catasto.ctmt");
     assert!(manifest.contains("\"sub/b.tmt\":"), "{manifest}");
     assert!(
-        manifest.contains("catasto.upstream(shared, path: \"sub/b.tmt\")"),
+        manifest.contains("catasto.upstream(shared, path: sub/b.tmt)"),
         "{manifest}"
     );
     let listed = w.ok(&["list"]);
@@ -296,7 +296,7 @@ fn add_omitting_path_takes_whole_upstream_or_git_root_and_cleans_dest() {
     let manifest_git = w_git.read("catasto.ctmt");
     assert!(
         manifest_git.contains(&format!(
-            "\"vendor/shared\": catasto.git({:?}, rev: main)",
+            "\"vendor/shared\": catasto.git({}, rev: main)",
             w_git.url()
         )),
         "{manifest_git}"

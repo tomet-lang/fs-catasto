@@ -472,7 +472,7 @@ fn rejects_legacy_upstreams_and_unknown_declarations() {
     let err =
         Manifest::parse(&format!("{KIND}::upstream(){{ v: catasto.git(\"u\") }}\n")).unwrap_err();
     assert!(
-        err.to_string().contains("takes entries in parentheses"),
+        err.to_string().contains("takes no `{...}`"),
         "{err}"
     );
 }
@@ -1190,4 +1190,112 @@ fn parses_zone_recursive_files_and_dirs() {
     assert!(!docs.recursive);
     assert!(docs.files.is_empty());
     assert_eq!(docs.dirs.allow.as_ref().unwrap().len(), 0);
+}
+
+#[test]
+fn nested_scopes_and_quoted_dotted_paths_concatenate_without_separator() {
+    let manifest = Manifest::parse(&format!(
+        r#"{KIND}
+::upstream(
+  "org/" {{
+    "tools/" {{
+      core: catasto.git("https://example.com/core.git", rev: main)
+    }}
+    "empty/" {{}}
+  }}
+)
+::zone(
+  "crates/" {{
+    "<?kebab>/src": (require: "lib.rs")
+    "empty/" {{}}
+  }}
+)
+
+"tmtroot/" {{
+  "dev/" {{
+    "guide.tmt": catasto.upstream("org/tools/core", path: "guide.tmt")
+  }}
+  "empty/" {{}}
+}}
+"path1"."path2/"."file.ext": catasto.local("../src/file.ext")
+"#
+    ))
+    .unwrap();
+
+    assert_eq!(manifest.managed.len(), 2);
+    assert_eq!(
+        manifest.managed[0].path,
+        PathBuf::from("tmtroot/dev/guide.tmt")
+    );
+    assert_eq!(
+        manifest.managed[0].upstream(),
+        Some(&UpstreamRef {
+            name: "org/tools/core".into(),
+            path: Some(PathBuf::from("guide.tmt")),
+        })
+    );
+    assert_eq!(
+        manifest.managed[1].path,
+        PathBuf::from("path1path2/file.ext")
+    );
+
+    assert_eq!(manifest.zones.len(), 1);
+    assert_eq!(manifest.zones[0].target.source, "crates/<?kebab>/src");
+}
+
+#[test]
+fn duplicate_concatenated_paths_are_rejected_in_body_zone_and_upstream() {
+    // Body: scope + flat duplicate
+    let err = Manifest::parse(&format!(
+        r#"{KIND}
+"a/" {{
+  "b": catasto.local("x")
+}}
+"a/b": catasto.local("y")
+"#
+    ))
+    .unwrap_err();
+    assert!(err.to_string().contains("declared twice"), "{err}");
+
+    // Body: split across different scope boundaries
+    let err = Manifest::parse(&format!(
+        r#"{KIND}
+"a/" {{
+  "b/c": catasto.local("x")
+}}
+"a/b" {{
+  "/c": catasto.local("y")
+}}
+"#
+    ))
+    .unwrap_err();
+    assert!(err.to_string().contains("declared twice"), "{err}");
+
+    // ::zone duplicate concatenated target
+    let err = Manifest::parse(&format!(
+        r#"{KIND}
+::zone(
+  "crates/" {{
+    "a": (require: "lib.rs")
+  }}
+  "crates/a": (require: "mod.rs")
+)
+"#
+    ))
+    .unwrap_err();
+    assert!(err.to_string().contains("declared twice"), "{err}");
+
+    // ::upstream duplicate concatenated name
+    let err = Manifest::parse(&format!(
+        r#"{KIND}
+::upstream(
+  "org/" {{
+    repo: catasto.git("https://example.com/a.git", rev: main)
+  }}
+  "org/repo": catasto.git("https://example.com/b.git", rev: main)
+)
+"#
+    ))
+    .unwrap_err();
+    assert!(err.to_string().contains("declared twice"), "{err}");
 }

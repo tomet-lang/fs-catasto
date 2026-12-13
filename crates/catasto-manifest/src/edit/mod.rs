@@ -1,25 +1,22 @@
 //! Edits to the text of `catasto.ctmt` that leave the rest of the file as the
 //! user wrote it.
 //!
-//! The manifest is written by hand, with comments and its own layout, so a
-//! command that changes it cannot parse it and print it back. These functions
-//! read the text only far enough to know where things are -- the `::name`
-//! declarations at the top and the `"path": value` entries below them -- and
-//! then insert or cut a span. Everything else stays byte for byte.
+//! Powered by [`cotomet_edit::Document`], these functions perform targeted
+//! CST-based edits to header declarations (`::kind`, `::upstream`) and body
+//! entries (including arbitrarily nested scopes), preserving comments, blank
+//! lines, indentation, and untouched entries byte-for-byte.
 //!
-//! None of them judges the result. A caller parses the new text with
-//! [`crate::Manifest::parse`] before it writes anything, so an edit that makes
-//! the file invalid is refused and the file is untouched.
+//! None of them judges the semantic validity of the result. A caller parses the
+//! new text with [`crate::Manifest::parse`] before writing anything, so an edit
+//! that makes the file invalid is refused and the file is untouched.
 
 use anyhow::{Result, anyhow, bail};
-use tomet_ast::Value;
+use cotomet::{Bindings, Member, Tuple, Value};
+use cotomet_edit::Document;
 use tomet_scalar::Scalar;
 
-mod scanner;
 #[cfg(test)]
 mod tests;
-
-use scanner::{Layout, cut_lines, is_name_char, line_start, scan, scan_entries, splice};
 
 /// Where a managed file comes from, as the text of one entry writes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,81 +124,77 @@ impl std::fmt::Display for AlreadyDeclared {
 
 impl std::error::Error for AlreadyDeclared {}
 
-/// Declares `dest` with `source`, after the last entry, or replaces its source if `force`.
+/// Declares `dest` with `source`, or replaces its source in place if `force`.
+///
+/// When inserting a new entry, places it inside the existing scope whose
+/// concatenated key prefix is the longest strict prefix of `dest`, or at the
+/// root when no scope matches.
 pub fn add_or_replace_entry(
     text: &str,
     dest: &str,
     source: &SourceText,
     force: bool,
 ) -> Result<(String, AddOutcome)> {
-    let layout = scan(text)?;
-    if let Some(existing) = layout.entries.iter().find(|entry| entry.key == dest) {
+    let mut doc = Document::parse(text).map_err(|e| anyhow!("{e}"))?;
+
+    if let Some((nested_path, existing_val)) = find_existing_path(doc.body().bindings(), dest) {
         if !force {
             return Err(anyhow::Error::new(AlreadyDeclared::entry(dest)));
         }
-        let val_span = existing.value.clone();
-        let existing_text = &text[val_span.clone()];
-        let existing_exec = extract_existing_executable(existing_text);
-        let multiline = existing_text.starts_with('(') && existing_text.contains('\n');
-        let options = RenderOptions::merged(source, existing_exec);
-        let new_value = format_entry_value(source, options, multiline);
+        let existing_exec = extract_existing_executable(existing_val);
+        let new_val = entry_value(source, existing_exec);
 
-        let replaced = if existing_text == new_value {
-            if has_kind_catasto(text, &layout) {
+        if existing_val == &new_val {
+            if has_kind_catasto(&doc) {
                 return Ok((text.to_owned(), AddOutcome::Unchanged));
             }
-            text.to_owned()
         } else {
-            splice(text, val_span, &new_value)
-        };
-        let ensured = ensure_kind_catasto(&replaced)?;
-        let outcome = if ensured == text {
+            let path_refs: Vec<&str> = nested_path.iter().map(String::as_str).collect();
+            doc.set(&path_refs, Member::Value(new_val))
+                .map_err(|e| anyhow!("{e}"))?;
+        }
+
+        doc = ensure_kind_catasto(doc)?;
+        let outcome = if doc.as_str() == text {
             AddOutcome::Unchanged
         } else {
             AddOutcome::Replaced
         };
-        return Ok((ensured, outcome));
+        return Ok((doc.as_str().to_owned(), outcome));
     }
 
-    let text_with_kind = ensure_kind_catasto(text)?;
-    let layout = scan(&text_with_kind)?;
-    let mut out = text_with_kind.trim_end().to_owned();
-    if !out.empty_or_ends_with_newline() {
-        out.push('\n');
+    doc = ensure_kind_catasto(doc)?;
+    if doc.body().is_empty() && !doc.as_str().is_empty() && !doc.as_str().ends_with("\n\n") {
+        let mut padded = doc.as_str().to_owned();
+        if !padded.ends_with('\n') {
+            padded.push('\n');
+        }
+        padded.push('\n');
+        doc = Document::parse(&padded).map_err(|e| anyhow!("{e}"))?;
     }
-    // A blank line between the header or the comments and the first entry; none
-    // between entries, which is how the files in this ecosystem are written.
-    if layout.entries.is_empty() && !out.is_empty() {
-        out.push('\n');
-    }
-    out.push_str(&entry_text(dest, source));
-    Ok((out, AddOutcome::Added))
+
+    let insert_path = target_insert_path(doc.body().bindings(), dest);
+    let path_refs: Vec<&str> = insert_path.iter().map(String::as_str).collect();
+    let new_val = entry_value(source, None);
+    doc.set(&path_refs, Member::Value(new_val))
+        .map_err(|e| anyhow!("{e}"))?;
+    Ok((doc.as_str().to_owned(), AddOutcome::Added))
 }
 
-/// Declares `dest` with `source`, after the last entry.
+/// Declares `dest` with `source`.
 pub fn add_entry(text: &str, dest: &str, source: &SourceText) -> Result<String> {
     add_or_replace_entry(text, dest, source, false).map(|(text, _)| text)
 }
 
-trait EmptyOrNewline {
-    fn empty_or_ends_with_newline(&self) -> bool;
-}
-
-impl EmptyOrNewline for str {
-    fn empty_or_ends_with_newline(&self) -> bool {
-        self.is_empty() || self.ends_with('\n')
-    }
-}
-
-/// Undeclares `dest`: its entry and the comment lines directly above it.
+/// Undeclares `dest`, pruning empty parent scopes that contain no comments.
 pub fn remove_entry(text: &str, dest: &str) -> Result<String> {
-    let layout = scan(text)?;
-    let entry = layout
-        .entries
-        .iter()
-        .find(|entry| entry.key == dest)
-        .ok_or_else(|| anyhow!("{dest} is not declared"))?;
-    Ok(cut_lines(text, &entry.span))
+    let mut doc = Document::parse(text).map_err(|e| anyhow!("{e}"))?;
+    let Some((nested_path, _)) = find_existing_path(doc.body().bindings(), dest) else {
+        bail!("{dest} is not declared");
+    };
+    let path_refs: Vec<&str> = nested_path.iter().map(String::as_str).collect();
+    doc.remove(&path_refs).map_err(|e| anyhow!("{e}"))?;
+    Ok(doc.as_str().to_owned())
 }
 
 /// Names a place in `::upstream(...)`, creating the declaration when there is none.
@@ -209,166 +202,87 @@ pub fn add_upstream(text: &str, name: &str, upstream: &UpstreamText) -> Result<S
     add_or_replace_upstream(text, name, upstream, false).map(|(text, _)| text)
 }
 
-/// Names a place in `::upstream(...)`, or replaces its definition if `force`.
+/// Names a place in `::upstream(...)`, or replaces its definition in place if `force`.
+///
+/// Supports nested scopes inside `::upstream(...)`: replaces at the exact nested
+/// path when `name` already exists, or inserts into the scope with the longest
+/// strict prefix match when adding a new upstream.
 pub fn add_or_replace_upstream(
     text: &str,
     name: &str,
     upstream: &UpstreamText,
     force: bool,
 ) -> Result<(String, AddOutcome)> {
-    if name.is_empty() || !name.chars().all(is_name_char) {
-        bail!("an upstream name is letters, digits, `_` and `-`: {name:?}");
+    if name.is_empty() || !name.chars().all(is_upstream_name_char) {
+        bail!("an upstream name is letters, digits, `_`, `-` and `/`: {name:?}");
     }
 
-    let initial_layout = scan(text)?;
-    if let Some(decl) = initial_layout
-        .declarations
-        .iter()
-        .find(|d| d.name == "upstream")
-    {
-        let Some(args) = decl.args.clone() else {
-            bail!("`::upstream` has no parentheses to add to");
-        };
-        let inner = scan_entries(text, args.start + 1..args.end - 1)?;
-        let close_line = line_start(text, args.end - 1);
-        let is_multiline =
-            text[close_line..args.end - 1].trim().is_empty() && close_line > args.start;
-        let line = format!("  {name}: {}\n", upstream_text(upstream));
+    let mut doc = Document::parse(text).map_err(|e| anyhow!("{e}"))?;
+    let attr_name = upstream_attr_name(&doc);
 
-        if let Some(existing) = inner.iter().find(|entry| entry.key == name) {
+    if let Some(attr) = doc.attribute(attr_name) {
+        let Some(ast_args) = attr.args.as_ref() else {
+            bail!("`::{attr_name}` has no parentheses to add to");
+        };
+        let pure_args = Tuple::try_from(ast_args.clone()).map_err(|e| anyhow!("{e}"))?;
+        let new_val = upstream_value(upstream);
+
+        if let Some((nested_path, existing_val)) = find_existing_path(pure_args.bindings(), name) {
             if !force {
                 return Err(anyhow::Error::new(AlreadyDeclared::upstream(name)));
             }
-            let replaced = if text[existing.value.clone()].trim() == upstream_text(upstream) {
-                if has_kind_catasto(text, &initial_layout) {
+            if existing_val == &new_val {
+                if has_kind_catasto(&doc) {
                     return Ok((text.to_owned(), AddOutcome::Unchanged));
                 }
-                text.to_owned()
-            } else if is_multiline {
-                let start = line_start(text, existing.value.start);
-                let end = text[existing.value.end..]
-                    .find('\n')
-                    .map_or(existing.value.end, |at| existing.value.end + at + 1);
-                splice(text, start..end, &line)
             } else {
-                let mut block = String::from("::upstream(\n");
-                for entry in &inner {
-                    if entry.key == name {
-                        block.push_str(&line);
-                    } else {
-                        block.push_str(&format!(
-                            "  {}: {}\n",
-                            key_text(&entry.key),
-                            text[entry.value.clone()].trim()
-                        ));
-                    }
-                }
-                block.push(')');
-                splice(text, decl.span.clone(), &block)
-            };
-            let ensured = ensure_kind_catasto(&replaced)?;
-            let outcome = if ensured == text {
+                let path_refs: Vec<&str> = nested_path.iter().map(String::as_str).collect();
+                doc.set_attribute_arg(attr_name, &path_refs, Member::Value(new_val))
+                    .map_err(|e| anyhow!("{e}"))?;
+            }
+            doc = ensure_kind_catasto(doc)?;
+            let outcome = if doc.as_str() == text {
                 AddOutcome::Unchanged
             } else {
                 AddOutcome::Replaced
             };
-            return Ok((ensured, outcome));
+            return Ok((doc.as_str().to_owned(), outcome));
         }
 
-        let added = if is_multiline {
-            splice(text, close_line..close_line, &line)
-        } else {
-            let mut block = String::from("::upstream(\n");
-            for entry in &inner {
-                block.push_str(&format!(
-                    "  {}: {}\n",
-                    key_text(&entry.key),
-                    text[entry.value.clone()].trim()
-                ));
-            }
-            block.push_str(&line);
-            block.push(')');
-            splice(text, decl.span.clone(), &block)
-        };
-        let ensured = ensure_kind_catasto(&added)?;
-        return Ok((ensured, AddOutcome::Added));
+        doc = ensure_kind_catasto(doc)?;
+        let insert_path = target_insert_path(pure_args.bindings(), name);
+        let path_refs: Vec<&str> = insert_path.iter().map(String::as_str).collect();
+        doc.set_attribute_arg(attr_name, &path_refs, Member::Value(new_val))
+            .map_err(|e| anyhow!("{e}"))?;
+        return Ok((doc.as_str().to_owned(), AddOutcome::Added));
     }
 
-    let text_with_kind = ensure_kind_catasto(text)?;
-    let layout = scan(&text_with_kind)?;
-    let line = format!("  {name}: {}\n", upstream_text(upstream));
-
-    // Place `::upstream(...)` directly below `::kind(catasto, ...)`.
-    let kind_decl = layout
-        .declarations
-        .iter()
-        .find(|d| d.name == "kind")
-        .ok_or_else(|| anyhow!("missing `::kind(catasto)` declaration"))?;
-    let after_kind = text_with_kind[kind_decl.span.end..]
-        .find('\n')
-        .map_or(text_with_kind.len(), |at| kind_decl.span.end + at + 1);
-    let prefix = if text_with_kind[..after_kind].ends_with('\n') {
-        ""
-    } else {
-        "\n"
-    };
-    let block = format!("{prefix}::upstream(\n{line})\n");
-    Ok((
-        splice(&text_with_kind, after_kind..after_kind, &block),
-        AddOutcome::Added,
-    ))
+    doc = ensure_kind_catasto(doc)?;
+    let new_val = upstream_value(upstream);
+    doc.set_attribute_arg(attr_name, &[name], Member::Value(new_val))
+        .map_err(|e| anyhow!("{e}"))?;
+    Ok((doc.as_str().to_owned(), AddOutcome::Added))
 }
 
-/// Drops a place from `::upstream(...)`; the declaration goes with its last place.
+/// Drops a place from `::upstream(...)`; removes the declaration when it becomes
+/// empty without interior comments.
 pub fn remove_upstream(text: &str, name: &str) -> Result<String> {
-    let layout = scan(text)?;
-    for decl in layout.declarations.iter().filter(|d| d.name == "upstream") {
-        let Some(args) = decl.args.clone() else {
+    let mut doc = Document::parse(text).map_err(|e| anyhow!("{e}"))?;
+    for attr_name in ["upstream", "catasto.upstream"] {
+        let Some(attr) = doc.attribute(attr_name) else {
             continue;
         };
-        let inner = scan_entries(text, args.start + 1..args.end - 1)?;
-        let Some(entry) = inner.iter().find(|entry| entry.key == name) else {
+        let Some(ast_args) = attr.args.as_ref() else {
             continue;
         };
-        if inner.len() == 1 {
-            // The last one: remove the declaration, and any blank line after it
-            // unless that blank line separates an earlier header declaration
-            // from body entries.
-            let mut end = decl.span.end;
-            let rest = &text[end..];
-            let after = rest.trim_start_matches([' ', '\t']);
-            if after.starts_with('\n') {
-                end += rest.len() - after.len() + 1;
-            }
-            let start = line_start(text, decl.span.start);
-            let has_earlier_decl = layout
-                .declarations
-                .iter()
-                .any(|other| other.span.end <= start);
-            let has_following_content = !text[end..].trim().is_empty();
-            if text[end..].starts_with('\n') && !(has_earlier_decl && has_following_content) {
-                end += 1;
-            }
-            return Ok(splice(text, start..end, ""));
-        }
-        let close_line = line_start(text, args.end - 1);
-        let is_multiline =
-            text[close_line..args.end - 1].trim().is_empty() && close_line > args.start;
-        if is_multiline {
-            return Ok(cut_lines(text, &entry.span));
-        }
-        let mut block = String::from("::upstream(\n");
-        for item in &inner {
-            if item.key != name {
-                block.push_str(&format!(
-                    "  {}: {}\n",
-                    key_text(&item.key),
-                    text[item.value.clone()].trim()
-                ));
-            }
-        }
-        block.push(')');
-        return Ok(splice(text, decl.span.clone(), &block));
+        let pure_args = Tuple::try_from(ast_args.clone()).map_err(|e| anyhow!("{e}"))?;
+        let Some((nested_path, _)) = find_existing_path(pure_args.bindings(), name) else {
+            continue;
+        };
+        let path_refs: Vec<&str> = nested_path.iter().map(String::as_str).collect();
+        doc.remove_attribute_arg(attr_name, &path_refs)
+            .map_err(|e| anyhow!("{e}"))?;
+        return Ok(doc.as_str().to_owned());
     }
     bail!("upstream `{name}` is not declared");
 }
@@ -384,180 +298,237 @@ pub fn upstream_is_used(text: &str, upstream: &str) -> Result<Vec<String>> {
         .collect())
 }
 
-fn has_kind_catasto(text: &str, layout: &Layout) -> bool {
-    layout.declarations.iter().any(|decl| {
-        if decl.name != "kind" {
+fn is_upstream_name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '/')
+}
+
+fn upstream_attr_name(doc: &Document) -> &'static str {
+    if doc.attribute("upstream").is_some() {
+        "upstream"
+    } else if doc.attribute("catasto.upstream").is_some() {
+        "catasto.upstream"
+    } else {
+        "upstream"
+    }
+}
+
+/// Walks `bindings` recursively to find the exact nested key path whose
+/// concatenated key equals `target`.
+fn find_existing_path<'a>(
+    bindings: &'a Bindings,
+    target: &str,
+) -> Option<(Vec<String>, &'a Value)> {
+    let mut path = Vec::new();
+    find_existing_path_inner(bindings, "", target, &mut path)
+}
+
+fn find_existing_path_inner<'a>(
+    bindings: &'a Bindings,
+    prefix: &str,
+    target: &str,
+    path: &mut Vec<String>,
+) -> Option<(Vec<String>, &'a Value)> {
+    for (key, member) in bindings.entries() {
+        let full = format!("{prefix}{key}");
+        match member {
+            Member::Scope(scope) => {
+                if target.starts_with(&full) {
+                    path.push(key.clone());
+                    if let Some(found) =
+                        find_existing_path_inner(scope.bindings(), &full, target, path)
+                    {
+                        return Some(found);
+                    }
+                    path.pop();
+                }
+            }
+            Member::Value(val) => {
+                if full == target {
+                    path.push(key.clone());
+                    return Some((path.clone(), val));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Computes the nested insertion path for `target`: if any existing scope's
+/// concatenated prefix `P` is a strict prefix of `target`
+/// (`target.starts_with(&P) && target.len() > P.len()`), inserts `&target[P.len()..]`
+/// into the scope with the longest such `P`; otherwise inserts `[target]` at root.
+fn target_insert_path(bindings: &Bindings, target: &str) -> Vec<String> {
+    let mut best: Option<(Vec<String>, usize)> = None;
+    let mut path = Vec::new();
+    find_longest_prefix_scope(bindings, "", target, &mut path, &mut best);
+    match best {
+        Some((mut scope_path, prefix_len)) => {
+            scope_path.push(target[prefix_len..].to_owned());
+            scope_path
+        }
+        None => vec![target.to_owned()],
+    }
+}
+
+fn find_longest_prefix_scope(
+    bindings: &Bindings,
+    prefix: &str,
+    target: &str,
+    path: &mut Vec<String>,
+    best: &mut Option<(Vec<String>, usize)>,
+) {
+    for (key, member) in bindings.entries() {
+        let Member::Scope(scope) = member else {
+            continue;
+        };
+        let full = format!("{prefix}{key}");
+        if !target.starts_with(&full) {
+            continue;
+        }
+        path.push(key.clone());
+        if target.len() > full.len() && best.as_ref().is_none_or(|(_, len)| full.len() > *len) {
+            *best = Some((path.clone(), full.len()));
+        }
+        find_longest_prefix_scope(scope.bindings(), &full, target, path, best);
+        path.pop();
+    }
+}
+
+fn has_kind_catasto(doc: &Document) -> bool {
+    doc.header().iter().any(|attr| {
+        if !attr.name.is_bare_named("kind") {
             return false;
         }
-        let Some(args) = &decl.args else {
+        let Some(args) = &attr.args else {
             return false;
         };
-        let Ok(Value::Tuple(tuple)) = tomet_ast_parser::parse_value(&text[args.clone()]) else {
-            return false;
-        };
-        let kind = tuple.get("kind").or_else(|| tuple.nth_unnamed(0));
-        matches!(kind, Some(Value::Scalar(Scalar::Text(ns))) if ns == "catasto")
+        let kind = args.get("kind").or_else(|| args.nth_unnamed(0));
+        matches!(kind, Some(tomet_ast::Value::Scalar(Scalar::Text(ns))) if ns == "catasto")
     })
 }
 
-fn ensure_kind_catasto(text: &str) -> Result<String> {
-    let layout = scan(text)?;
-    if has_kind_catasto(text, &layout) {
-        return Ok(text.to_owned());
+fn ensure_kind_catasto(doc: Document) -> Result<Document> {
+    if has_kind_catasto(&doc) {
+        return Ok(doc);
     }
-    let at = layout.first_item_start(text);
-    let mut block = String::from("::kind(catasto, version: \"0.1.0\")\n");
-    if at == text.len() {
-        let gap = match text {
-            "" => "",
-            t if t.ends_with("\n\n") => "",
-            t if t.ends_with('\n') => "\n",
-            _ => "\n\n",
-        };
-        block = format!("{gap}{block}");
-    } else if layout.declarations.is_empty() {
-        block.push('\n');
-    }
-    Ok(splice(text, at..at, &block))
-}
+    let src = doc.as_str();
+    let kind_line = "::kind(catasto, version: \"0.1.0\")\n";
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-struct RenderOptions {
-    executable: Option<bool>,
-    keep_symlink: bool,
-    submodule: bool,
-}
-
-impl RenderOptions {
-    fn merged(source: &SourceText, existing_executable: Option<bool>) -> Self {
-        let submodule = source.submodule();
-        let keep_symlink = source.keep_symlink();
-        let executable = if submodule { None } else { existing_executable };
-        Self {
-            executable,
-            keep_symlink,
-            submodule,
+    let next = if let Some(first_decl) = doc.header().first() {
+        let at = line_start(src, first_decl.span.start);
+        splice(src, at..at, kind_line)
+    } else if doc.body().is_empty() {
+        if src.trim().is_empty() {
+            kind_line.to_owned()
+        } else {
+            let gap = if src.ends_with("\n\n") {
+                ""
+            } else if src.ends_with('\n') {
+                "\n"
+            } else {
+                "\n\n"
+            };
+            format!("{src}{gap}{kind_line}")
         }
-    }
+    } else {
+        let at = first_content_line_start(src);
+        splice(src, at..at, &format!("{kind_line}\n"))
+    };
+
+    Document::parse(&next).map_err(|e| anyhow!("{e}"))
 }
 
-fn extract_existing_executable(existing_value_text: &str) -> Option<bool> {
-    let Ok(Value::Tuple(tuple)) = tomet_ast_parser::parse_value(existing_value_text) else {
+fn line_start(src: &str, offset: usize) -> usize {
+    src[..offset].rfind('\n').map_or(0, |i| i + 1)
+}
+
+fn first_content_line_start(src: &str) -> usize {
+    let mut offset = 0;
+    for line in src.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with("//") {
+            return offset;
+        }
+        offset += line.len();
+    }
+    src.len()
+}
+
+fn splice(src: &str, range: std::ops::Range<usize>, replacement: &str) -> String {
+    let mut out = String::with_capacity(src.len() - range.len() + replacement.len());
+    out.push_str(&src[..range.start]);
+    out.push_str(replacement);
+    out.push_str(&src[range.end..]);
+    out
+}
+
+fn extract_existing_executable(existing: &Value) -> Option<bool> {
+    let Value::Tuple(tuple) = existing else {
         return None;
     };
-    match tuple.get("executable") {
-        Some(Value::Scalar(Scalar::Bool(b))) => Some(*b),
-        _ => None,
-    }
+    tuple.get("executable").and_then(Value::as_bool)
 }
 
-fn source_call_text(source: &SourceText) -> String {
+fn source_call_value(source: &SourceText) -> Value {
     match source {
-        SourceText::Upstream { name, path, .. } => match path {
-            Some(path) => format!("catasto.upstream({}, path: {})", scalar(name), quoted(path)),
-            None => format!("catasto.upstream({})", scalar(name)),
-        },
-        SourceText::Git { git, rev, path, .. } => {
-            let mut out = format!("catasto.git({}, rev: {}", quoted(git), scalar(rev));
-            if let Some(path) = path {
-                out.push_str(&format!(", path: {}", quoted(path)));
+        SourceText::Upstream { name, path, .. } => {
+            let mut bindings = Bindings::new();
+            if let Some(p) = path {
+                bindings.set_value("path", Value::from(p.as_str()));
             }
-            out.push(')');
-            out
+            let args = Tuple::try_from_parts([Value::from(name.as_str())], bindings)
+                .expect("unique upstream args");
+            Value::Constructor("catasto.upstream".to_owned(), args)
         }
-        SourceText::Local { path } => format!("catasto.local({})", quoted(path)),
+        SourceText::Git { git, rev, path, .. } => {
+            let mut bindings = Bindings::new();
+            bindings.set_value("rev", Value::from(rev.as_str()));
+            if let Some(p) = path {
+                bindings.set_value("path", Value::from(p.as_str()));
+            }
+            let args = Tuple::try_from_parts([Value::from(git.as_str())], bindings)
+                .expect("unique git args");
+            Value::Constructor("catasto.git".to_owned(), args)
+        }
+        SourceText::Local { path } => {
+            let args = Tuple::from_unnamed([Value::from(path.as_str())]);
+            Value::Constructor("catasto.local".to_owned(), args)
+        }
     }
 }
 
-fn format_entry_value(source: &SourceText, options: RenderOptions, multiline: bool) -> String {
-    let call = source_call_text(source);
-    let mut fields = Vec::new();
-    if let Some(exec) = options.executable {
-        fields.push(format!("executable: {exec}"));
+fn entry_value(source: &SourceText, existing_executable: Option<bool>) -> Value {
+    let call = source_call_value(source);
+    let submodule = source.submodule();
+    let keep_symlink = source.keep_symlink();
+    let executable = if submodule { None } else { existing_executable };
+
+    let mut bindings = Bindings::new();
+    if let Some(exec) = executable {
+        bindings.set_value("executable", Value::from(exec));
     }
-    if options.keep_symlink {
-        fields.push("symlink: keep".to_owned());
+    if keep_symlink {
+        bindings.set_value("symlink", Value::from("keep"));
     }
-    if options.submodule {
-        fields.push("submodule: true".to_owned());
+    if submodule {
+        bindings.set_value("submodule", Value::from(true));
     }
-    if fields.is_empty() {
-        return call;
-    }
-    if multiline {
-        let mut items = Vec::with_capacity(1 + fields.len());
-        items.push(format!("  {call}"));
-        for field in fields {
-            items.push(format!("  {field}"));
-        }
-        format!("(\n{}\n)", items.join(",\n"))
+
+    if bindings.is_empty() {
+        call
     } else {
-        format!("({call}, {})", fields.join(", "))
+        let tuple = Tuple::try_from_parts([call], bindings).expect("unique entry options");
+        Value::Tuple(tuple)
     }
 }
 
-fn entry_text(dest: &str, source: &SourceText) -> String {
-    let value = format_entry_value(source, RenderOptions::merged(source, None), false);
-    format!("{}: {value}\n", quoted(dest))
-}
-
-fn upstream_text(upstream: &UpstreamText) -> String {
-    let mut text = format!(
-        "catasto.git({}, rev: {}",
-        quoted(&upstream.git),
-        scalar(&upstream.rev)
-    );
+fn upstream_value(upstream: &UpstreamText) -> Value {
+    let mut bindings = Bindings::new();
+    bindings.set_value("rev", Value::from(upstream.rev.as_str()));
     if let Some(path) = &upstream.path {
-        text.push_str(&format!(", path: {}", scalar_path(path)));
+        bindings.set_value("path", Value::from(path.as_str()));
     }
-    text.push(')');
-    text
-}
-
-/// A key, quoted unless it is a plain word.
-fn key_text(key: &str) -> String {
-    if !key.is_empty() && key.chars().all(is_name_char) {
-        key.to_owned()
-    } else {
-        quoted(key)
-    }
-}
-
-/// A value, bare when it reads back as the same string, quoted otherwise. A
-/// number, a keyword or anything with punctuation is quoted.
-fn scalar(value: &str) -> String {
-    let word = value
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'));
-    if word && !matches!(value, "null" | "none" | "auto" | "true" | "false") {
-        value.to_owned()
-    } else {
-        quoted(value)
-    }
-}
-
-/// Like [`scalar`], for a directory that may be several segments.
-fn scalar_path(value: &str) -> String {
-    scalar(value)
-}
-
-fn quoted(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('"');
-    for c in value.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
+    let args =
+        Tuple::try_from_parts([Value::from(upstream.git.as_str())], bindings).expect("unique args");
+    Value::Constructor("catasto.git".to_owned(), args)
 }

@@ -104,6 +104,36 @@ mod tests {
             "full manifest validation errors: {full_errs:?}"
         );
 
+        // 3b. Nested scopes in ::upstream, ::zone, and body are valid.
+        let nested = tomet_ast_parser::parse_data_document(
+            r#"::kind(catasto, version: "0.1.0")
+::upstream(
+  "org/" {
+    common: catasto.git("https://example.com/common.git", rev: main)
+  }
+)
+::zone(
+  "crates/" {
+    "<?kebab>/src": (require: "lib.rs")
+  }
+)
+
+"tmtroot/" {
+  "dev/" {
+    "guide.tmt": catasto.upstream("org/common", path: "guide.tmt")
+  }
+  "empty/" {}
+}
+"#,
+        )
+        .expect("nested manifest parses");
+        let nested_bindings = Bindings::for_document(&nested, [vocab.clone()]);
+        let nested_errs = validate_ctmt_against_blueprint(&nested, &bp_ast, &nested_bindings);
+        assert!(
+            nested_errs.is_empty(),
+            "nested manifest validation errors: {nested_errs:?}"
+        );
+
         // 4. Invalid entries are rejected.
         let invalid = tomet_ast_parser::parse_data_document(
             r#"::kind(catasto, version: "0.1.0")
@@ -118,6 +148,9 @@ mod tests {
 "bad_entry": "not-a-call"
 "bad_unknown_ctor_tuple": (catasto.repo("https://example.com/lib.git"), executable: true)
 "bad_exec": (catasto.local("a.txt"), executable: "yes")
+"nested/" {
+  "bad_nested": 12345
+}
 "#,
         )
         .expect("invalid manifest parses");

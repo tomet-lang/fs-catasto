@@ -6,7 +6,7 @@ use hole_engine::Program;
 use tomet_ast::{Attribute as AstAttribute, Value};
 use tomet_scalar::Scalar;
 
-use super::is_inside_workspace;
+use super::{flatten_bindings, is_inside_workspace};
 
 /// A compiled hole pattern used in `::zone(...)` directory rules.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,22 +94,23 @@ pub(super) fn parse_zone_decls(decls: &[&AstAttribute]) -> Result<Vec<Zone>> {
     let mut seen_targets = HashSet::new();
 
     for decl in decls {
-        if decl.data.meta.is_some() || decl.content.is_some() {
+        if decl.content.is_some() {
             bail!(
-                "`::zone` takes entries in parentheses, not `{{...}}`: `::zone(\"src\": (require: \"lib.rs\"))`"
+                "`::zone` takes entries in parentheses, not `[...]`: `::zone(\"src\": (require: \"lib.rs\"))`"
             );
         }
-        let Some(args) = &decl.data.args else {
+        let Some(args) = &decl.args else {
             bail!("`::zone` needs named entries: `::zone(\"src\": (require: \"lib.rs\"))`");
         };
-        if !args.has_no_unnamed() {
+        if !args.has_no_items() {
             bail!(
                 "`::zone` entries must be named by target path: `::zone(\"src\": (require: \"lib.rs\"))`"
             );
         }
 
-        for (raw_target, value) in args.named() {
-            let target_str = normalize_and_validate_target(raw_target)?;
+        let entries = flatten_bindings(args.bindings(), "zone")?;
+        for (raw_target, value) in entries {
+            let target_str = normalize_and_validate_target(&raw_target)?;
             if !seen_targets.insert(target_str.clone()) {
                 bail!("zone `{target_str}` is declared twice");
             }
@@ -157,7 +158,7 @@ fn parse_zone_entry(target_str: &str, value: &Value) -> Result<Zone> {
             "zone `{target_str}`: expected `(require: ..., allow: ..., deny: ..., ignore: ..., recursive: ..., files: ..., dirs: ...)`"
         );
     };
-    if !spec.has_no_unnamed() {
+    if !spec.has_no_items() {
         bail!(
             "zone `{target_str}`: zone spec entries must be named (`require`, `allow`, `deny`, `ignore`, `recursive`, `files`, `dirs`)"
         );
@@ -170,7 +171,10 @@ fn parse_zone_entry(target_str: &str, value: &Value) -> Result<Zone> {
     let mut dirs = EntryRules::default();
     let mut ignore = Vec::new();
 
-    for (key, val) in spec.named() {
+    for (key, member) in spec.bindings().named() {
+        let Some(val) = member.as_value() else {
+            bail!("zone `{target_str}`: field `{key}` must be a value, not a scope");
+        };
         if !seen_fields.insert(key) {
             bail!("zone `{target_str}`: field `{key}` is declared twice");
         }
@@ -213,13 +217,16 @@ fn parse_entry_rules(zone_target: &str, scope: &str, value: &Value) -> Result<En
             "zone `{zone_target}`: `{scope}` must be a tuple `(require: ..., allow: ..., deny: ...)`"
         );
     };
-    if !tuple.has_no_unnamed() {
+    if !tuple.has_no_items() {
         bail!("zone `{zone_target}`: `{scope}` entries must be named (`require`, `allow`, `deny`)");
     }
 
     let mut seen_fields = HashSet::new();
     let mut rules = EntryRules::default();
-    for (key, val) in tuple.named() {
+    for (key, member) in tuple.bindings().named() {
+        let Some(val) = member.as_value() else {
+            bail!("zone `{zone_target}`: `{scope}` field `{key}` must be a value, not a scope");
+        };
         if !seen_fields.insert(key) {
             bail!("zone `{zone_target}`: `{scope}` field `{key}` is declared twice");
         }
@@ -236,14 +243,12 @@ fn parse_pattern_list(zone_target: &str, field: &str, value: &Value) -> Result<V
     match value {
         Value::Scalar(Scalar::Text(s)) => Ok(vec![compile_entry_pattern(zone_target, field, s)?]),
         Value::Tuple(tuple) => {
+            if !tuple.has_no_bindings() {
+                bail!("zone `{zone_target}`: `{field}` entries must be unnamed pattern strings");
+            }
             let mut patterns = Vec::with_capacity(tuple.len());
-            for entry in tuple.entries() {
-                if entry.name().is_some() {
-                    bail!(
-                        "zone `{zone_target}`: `{field}` entries must be unnamed pattern strings"
-                    );
-                }
-                let Value::Scalar(Scalar::Text(s)) = entry.value() else {
+            for val in tuple.items() {
+                let Value::Scalar(Scalar::Text(s)) = val else {
                     bail!("zone `{zone_target}`: `{field}` entries must be pattern strings");
                 };
                 patterns.push(compile_entry_pattern(zone_target, field, s)?);
