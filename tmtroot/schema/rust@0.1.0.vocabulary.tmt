@@ -2,7 +2,7 @@
 ::vocabulary(rust, version: "0.1.0")
 ::element(
   crate: (
-    display: inline
+    placement: inline
     singleton: false
     about: | A reference to a Rust crate within the workspace or ecosystem.
     args: (

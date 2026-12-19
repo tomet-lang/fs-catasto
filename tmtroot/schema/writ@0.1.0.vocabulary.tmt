@@ -2,7 +2,7 @@
 ::vocabulary(writ, version: "0.1.0")
 ::element(
   rule: (
-    display: block
+    placement: block
     singleton: false
     about: | One rule, carrying its own parameters inside its group.
            | The parameter `guard:` is required and says who guarantees the rule today: `( twrit: kind )` for a kind twrit implements,

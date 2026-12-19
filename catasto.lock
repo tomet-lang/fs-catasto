@@ -171,6 +171,24 @@
         "path": "base/tmtroot/dev/howto/nix.tmt"
       },
       "commit": "f5917d73c8cc20837a93d826828a9df67471ba58"
+    },
+    "tmtroot/schema/rust@0.1.0.vocabulary.tmt": {
+      "sha256": "4976803c5a9bfce4301e3cdd01652b78d458653b835999f13455367b5b15dd94",
+      "source": {
+        "git": "https://github.com/tomet-lang/vocabularies.git",
+        "rev": "main",
+        "path": "vocabularies/rust/rust@0.1.0.vocabulary.tmt"
+      },
+      "commit": "0b94fa0aaf29150476960b115cab0aafa900be0b"
+    },
+    "tmtroot/schema/writ@0.1.0.vocabulary.tmt": {
+      "sha256": "b5c16e9c6c1366ce1cd1c7767eaf838c0947bf1cd3c93675b55bf8e3d7b912f8",
+      "source": {
+        "git": "https://github.com/tomet-lang/vocabularies.git",
+        "rev": "main",
+        "path": "vocabularies/writ/writ@0.1.0.vocabulary.tmt"
+      },
+      "commit": "0b94fa0aaf29150476960b115cab0aafa900be0b"
     }
   }
 }
