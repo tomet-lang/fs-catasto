@@ -423,7 +423,10 @@ fn add_or_replace_entry_keeps_position_comment_and_executable_in_tuple() {
 \"first.tmt\": catasto.local(\"old/first.tmt\")
 
 // A comment on the target entry
-\"target.sh\": (catasto.upstream(vocabularies, path: new/target.sh), executable: true)
+\"target.sh\": (
+  catasto.upstream(vocabularies, path: new/target.sh)
+  executable: true
+)
 
 // A comment on the bare target
 \"bare.tmt\": catasto.local(\"old/bare.tmt\")
@@ -602,7 +605,7 @@ fn adds_and_replaces_submodule_entry() {
     let text = add_entry("", "tools/sisho", &sub).unwrap();
     assert_eq!(
         text,
-        "::kind(catasto, version: \"0.1.0\")\n\n\"tools/sisho\": (catasto.git(\"https://example.com/sisho.git\", rev: main, path: crates/sisho), submodule: true)\n"
+        "::kind(catasto, version: \"0.1.0\")\n\n\"tools/sisho\": (\n  catasto.git(\"https://example.com/sisho.git\", rev: main, path: crates/sisho)\n  submodule: true\n)\n"
     );
     assert!(Manifest::parse(&text).is_ok());
 
@@ -634,7 +637,7 @@ fn adds_and_replaces_submodule_entry() {
     assert_eq!(outcome, AddOutcome::Replaced);
     assert_eq!(
         with_link,
-        "::kind(catasto, version: \"0.1.0\")\n\n\"tools/sisho\": (catasto.git(\"https://example.com/sisho.git\", rev: v1, path: link), symlink: keep)\n"
+        "::kind(catasto, version: \"0.1.0\")\n\n\"tools/sisho\": (\n  catasto.git(\"https://example.com/sisho.git\", rev: v1, path: link)\n  symlink: keep\n)\n"
     );
     assert!(Manifest::parse(&with_link).is_ok());
 

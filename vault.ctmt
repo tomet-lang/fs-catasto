@@ -1,4 +1,4 @@
-::kind(config)
+::kind(vault)
 ::id(config-vault)
 ::macro(
   copyright:    "(C) 2026 Tomet Projects"
